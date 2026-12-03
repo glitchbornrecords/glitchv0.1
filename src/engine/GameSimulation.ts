@@ -18,7 +18,10 @@ import {
   StarterRuneType,
   TacticalAbilityId,
   TrackLevelDef,
+  VhsFxMode,
 } from '../data/types';
+import { getEpisodeByTrackId } from '../data/episodes';
+import { getSkinById } from '../data/skins';
 import {
   ACTIVE_BOOSTS,
   ALL_CORE_SKILL_IDS,
@@ -50,6 +53,7 @@ import {
   HandcraftedLevelLayout,
   isPointInsidePolygon,
   LevelObstacleSpec,
+  LevelPoint,
   pickJaggedEdgeIncursionPoint,
   resolveAllLevelGeometry,
   resolvePolygonBoundaryCollision,
@@ -87,6 +91,7 @@ import {
   RenderableVfx,
   setVfxWorldScale,
 } from './CombatVfxRenderer';
+import { VhsBroadcastFx, VhsBurstKind } from './VhsBroadcastFx';
 
 const BASE_ARENA_RADIUS = 38.5;
 const VISION_RADIUS = 26;
@@ -152,6 +157,8 @@ interface EnemyEntity {
   bleedSkillKey?: string;
   tetherTimer: number;
   slowTimer: number;
+  mriZapCd: number;
+  riverChillTimer: number;
   aiTimer: number;
   attackCooldown: number;
   telegraphTimer: number;
@@ -587,9 +594,11 @@ export class GameSimulation {
   private camLookY = 0;
   private smoothCamX = 0;
   private smoothCamY = 0;
+  private bossCamZoomOffset = 0;
   private shakeTimer = 0;
   private shakeMag = 0;
   private hitStopTimer = 0;
+  private vhsFx = new VhsBroadcastFx();
   private runActive = false;
   private ended = false;
 
@@ -644,6 +653,19 @@ export class GameSimulation {
     return this.initialized;
   }
 
+  public setVhsFxMode(mode: VhsFxMode): void {
+    this.profile = { ...this.profile, vhsFxMode: mode };
+    this.vhsFx.setMode(mode);
+  }
+
+  public triggerVhsBurst(
+    intensity: number,
+    durationSec: number,
+    kind: VhsBurstKind = 'tape',
+  ): void {
+    this.vhsFx.triggerBurst(intensity, durationSec, kind);
+  }
+
   private hasTacticalAbility(id: TacticalAbilityId): boolean {
     return isTacticalAbilityUnlocked(this.profile, id);
   }
@@ -670,6 +692,10 @@ export class GameSimulation {
     preloadCombatVfx();
     this.currentLayout = getLevelLayout(track.trackId);
     preparePaintedArena(this.currentLayout);
+    this.vhsFx.reset();
+    this.vhsFx.setTrack(track.trackId);
+    this.vhsFx.setMode(profile.vhsFxMode ?? 'full');
+    this.bossCamZoomOffset = 0;
 
     this.obsidianWard = 0;
     this.momentumStacks = 0;
@@ -1739,6 +1765,7 @@ export class GameSimulation {
     this.boostCooldown = this.boostCooldownMax;
     this.audio.playSfx('boost');
     this.triggerShake(isOnBeat ? 9 : 7, 0.24);
+    this.triggerVhsBurst(isOnBeat ? 1.0 : 0.75, 0.2, 'boost');
     this.callbacks.onTacticalEvent?.('boost_cast');
     this.pushCombatLog(
       isOnBeat
@@ -2325,6 +2352,13 @@ export class GameSimulation {
       if (this.bannerTimer <= 0) this.bannerText = null;
     }
     if (this.shakeTimer > 0) this.shakeTimer -= dt;
+    this.vhsFx.update(dt);
+    // Smooth Boss Camera Pull-Back (~8% zoom-out when a Main Boss or Monster Boss is alive)
+    const hasMajorBoss = this.enemies.some(
+      (e) => (e.isMainBoss || e.isMonsterBoss) && e.hp > 0,
+    );
+    const targetBossZoom = hasMajorBoss ? 0.08 : 0;
+    this.bossCamZoomOffset += (targetBossZoom - this.bossCamZoomOffset) * Math.min(1, dt * 2.4);
     // Gentle pulled-back cinematic look-ahead following movement direction
     const targetLookX = this.moveX * 2.2;
     const targetLookY = this.moveY * 1.6;
@@ -2884,6 +2918,7 @@ export class GameSimulation {
     const ang = Math.random() * Math.PI * 2;
     const pos = this.findClearPosition(this.px + Math.cos(ang) * 9.6, this.py + Math.sin(ang) * 9.6, 1.35, 2.4);
     this.createEnemy(arch, pos.x, pos.y, isMainBoss, isMonsterBoss);
+    this.triggerVhsBurst(0.95, 0.26, 'boss');
     this.pushCombatLog(`BOSS ENTERED: ${ENEMY_CATALOG[arch].name}`, '#FF4D94');
   }
 
@@ -2936,6 +2971,8 @@ export class GameSimulation {
       bleedSkillKey: undefined,
       tetherTimer: 0,
       slowTimer: 0,
+      mriZapCd: 0,
+      riverChillTimer: 0,
       aiTimer: Math.random() * 2,
       attackCooldown: 1.6 + Math.random() * 1.2,
       telegraphTimer: 0,
@@ -3015,6 +3052,7 @@ export class GameSimulation {
           this.activeShrineWaveTimer = Math.max(this.activeShrineWaveTimer, rite.surgeDurationSec);
           this.audio.playSfx('shrine');
           this.triggerShake(7, 0.28);
+          this.triggerVhsBurst(0.8, 0.22, 'shrine');
           this.callbacks.onTacticalEvent?.('shrine_cleared');
 
           // Apply explicit Blood Tithe curse if this Rite has an HP tax (never lethal — clamps to >= 15% HP)
@@ -4540,6 +4578,7 @@ export class GameSimulation {
             );
             e.x = pushed.x;
             e.y = pushed.y;
+            this.applyEnemyTerrainHazards(e, true);
           }
 
           p.pierce -= 1;
@@ -5032,6 +5071,8 @@ export class GameSimulation {
       if (e.armorMeltTimer > 0) e.armorMeltTimer -= dt;
       if (e.tetherTimer > 0) e.tetherTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
+      if (e.mriZapCd > 0) e.mriZapCd = Math.max(0, e.mriZapCd - dt);
+      if (e.riverChillTimer > 0) e.riverChillTimer = Math.max(0, e.riverChillTimer - dt);
 
       if (e.bleedTimer > 0) {
         e.bleedTimer -= dt;
@@ -5126,7 +5167,10 @@ export class GameSimulation {
       const dx = this.px - e.x;
       const dy = this.py - e.y;
       const dist = Math.hypot(dx, dy) || 0.001;
-      const slowMult = e.slowTimer > 0 ? 0.62 : 1.0;
+      const slowMult = Math.min(
+        e.slowTimer > 0 ? 0.62 : 1.0,
+        e.riverChillTimer > 0 ? 0.78 : 1.0,
+      );
 
       e.aiTimer += dt;
       e.attackCooldown -= dt;
@@ -5340,6 +5384,13 @@ export class GameSimulation {
       e.x = resolvedE.x;
       e.y = resolvedE.y;
 
+      // Interactive Terrain Hazards: MRI Crater Rim Zap & Black-Water River Shore Chill
+      this.applyEnemyTerrainHazards(e, false);
+      if (e.hp <= 0) {
+        this.enemies.splice(i, 1);
+        continue;
+      }
+
       // Detect stuck/wedged enemies and trigger a smooth detour slide
       if (moveSpd > 0.35 && dt > 0) {
         const actualStep = Math.hypot(e.x - e.lastX, e.y - e.lastY);
@@ -5360,6 +5411,117 @@ export class GameSimulation {
       // Contact damage to hero
       if (dist <= e.hitRadius + 0.48) {
         this.damagePlayer(e.damage);
+      }
+    }
+  }
+
+  private distToPolygonEdge(px: number, py: number, poly: LevelPoint[]): number {
+    const n = poly.length;
+    if (n < 2) return Infinity;
+    let bestSq = Infinity;
+    for (let i = 0; i < n; i += 1) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const abLenSq = abx * abx + aby * aby;
+      let t = abLenSq > 1e-6 ? ((px - a.x) * abx + (py - a.y) * aby) / abLenSq : 0;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const cx = a.x + abx * t;
+      const cy = a.y + aby * t;
+      const dx = px - cx;
+      const dy = py - cy;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestSq) bestSq = dSq;
+    }
+    return Math.sqrt(bestSq);
+  }
+
+  private applyEnemyTerrainHazards(e: EnemyEntity, wasKnocked = false): void {
+    if (e.hp <= 0) return;
+
+    // 1. MRI Crater Rim Zap (fateful_mri_pit): Magnetic Arc Zap + 0.45s micro-stun (2.5s per-enemy ICD)
+    if (e.mriZapCd <= 0) {
+      for (const ob of this.levelObstacles) {
+        if (ob.role !== 'pit' && ob.kind !== 'mri_pit') continue;
+        const rimTriggerDist = e.hitRadius + (wasKnocked ? 0.9 : 0.55);
+        let nearRim = false;
+        if (ob.polygon && ob.polygon.length >= 3) {
+          nearRim =
+            this.distToPolygonEdge(e.x, e.y, ob.polygon) <= rimTriggerDist ||
+            isPointInsidePolygon(e.x, e.y, ob.polygon);
+        } else {
+          const rx = Math.max(0.5, ob.halfW);
+          const ry = Math.max(0.5, ob.halfH);
+          const normDist = Math.hypot((e.x - ob.x) / (rx + rimTriggerDist), (e.y - ob.y) / (ry + rimTriggerDist));
+          nearRim = normDist <= 1.0;
+        }
+        if (nearRim) {
+          e.mriZapCd = 2.5;
+          const baseShock = Math.max(22, Math.round(this.getMagicAtk() * 1.15 + this.level * 6));
+          const zapDmg = e.isBoss ? Math.round(baseShock * 0.85) : baseShock;
+          e.stunTimer = Math.max(e.stunTimer, e.isBoss ? 0.22 : 0.45);
+          this.damageEnemy(e, zapDmg, true, 'MRI_ZAP', false, true);
+          this.audio.playSfx('lightning');
+          this.vfx.push({
+            kind: 'line',
+            x: ob.x,
+            y: ob.y,
+            x2: e.x,
+            y2: e.y,
+            width: 3.2,
+            color: '#22E5FF',
+            life: 0.24,
+            maxLife: 0.24,
+            skillKey: 'VoidSpark',
+          });
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 1.65,
+            color: '#A855F7',
+            life: 0.28,
+            maxLife: 0.28,
+          });
+          this.floatingTexts.push({
+            x: e.x,
+            y: e.y - 0.85,
+            vy: -1.45,
+            text: 'MRI ZAP!',
+            color: '#22E5FF',
+            life: 0.8,
+            maxLife: 0.8,
+            big: true,
+          });
+          break;
+        }
+      }
+    }
+
+    if (e.hp <= 0) return;
+
+    // 2. Black-Water River Shore Chill (RiverZoneSpec): 1.2s 22% chill slow when touching river curb off-bridge
+    if (this.currentLayout.riverZones.length > 0) {
+      let onBridge = false;
+      for (const br of this.currentLayout.bridgeSpans) {
+        if (e.x >= br.xMin - 0.2 && e.x <= br.xMax + 0.2 && e.y >= br.yMin - 0.2 && e.y <= br.yMax + 0.2) {
+          onBridge = true;
+          break;
+        }
+      }
+      if (!onBridge) {
+        for (const river of this.currentLayout.riverZones) {
+          const curbReach = e.hitRadius + river.shoreCurbWidth + (wasKnocked ? 0.55 : 0.32);
+          if (
+            this.distToPolygonEdge(e.x, e.y, river.polygon) <= curbReach ||
+            isPointInsidePolygon(e.x, e.y, river.polygon)
+          ) {
+            e.riverChillTimer = Math.max(e.riverChillTimer, 1.2);
+            break;
+          }
+        }
       }
     }
   }
@@ -6072,6 +6234,9 @@ export class GameSimulation {
     this.invulnTimer = 0.42;
     this.playerHitFlash = 0.2;
     this.triggerShake(6, 0.2);
+    if (dmg >= this.maxHp * 0.14 || dmg >= 14) {
+      this.triggerVhsBurst(0.7, 0.18, 'damage');
+    }
     this.audio.playSfx('hurt');
 
     this.floatingTexts.push({
@@ -6113,6 +6278,7 @@ export class GameSimulation {
           foe.x = pushed.x;
           foe.y = pushed.y;
           foe.stunTimer = Math.max(foe.stunTimer, 0.45);
+          this.applyEnemyTerrainHazards(foe, true);
         }
       }
     }
@@ -6354,6 +6520,13 @@ export class GameSimulation {
       }
     }
 
+    const bpm = Math.max(60, this.track?.bpm || 120);
+    const beatDur = 60 / bpm;
+    const beatDist = this.getBeatDistanceSec();
+    const beatPulse = Math.max(0, Math.min(1, 1 - beatDist / (beatDur * 0.5)));
+    const onBeatWindow = beatDist <= 0.14;
+    const episodeManifest = getEpisodeByTrackId(this.track.trackId);
+
     return {
       hp: Math.round(this.hp),
       maxHp: Math.round(this.maxHp),
@@ -6400,6 +6573,11 @@ export class GameSimulation {
       combatLog: [...this.combatLog],
       obsidianWard: Math.round(this.obsidianWard),
       momentumStacks: this.momentumStacks,
+      beatPulse,
+      onBeatWindow,
+      vhsBurstIntensity: this.vhsFx.getBurstIntensity(),
+      tapeCode: episodeManifest.tapeCode,
+      channelLabel: episodeManifest.channelLabel,
       minimap: {
         playerX: this.px,
         playerY: this.py,
@@ -6483,7 +6661,23 @@ export class GameSimulation {
     if (raw === 'skin_reaper_hood' || raw === 'skin_horned_lager' || raw === 'hero_hooded') {
       return raw;
     }
+    const skin = getSkinById(raw);
+    if (skin?.id === 'hero_reaper_shroud') {
+      return 'skin_reaper_hood';
+    }
     return 'hero_hooded';
+  }
+
+  private getEquippedBotSkinKey(): GothicUnitKey {
+    const raw = this.profile.equippedBotSkin;
+    if (raw === 'lager_bot' || raw === 'lilbot') {
+      return raw;
+    }
+    const skin = getSkinById(raw);
+    if (skin?.id === 'bot_horned_lager') {
+      return 'lager_bot';
+    }
+    return 'lilbot';
   }
 
   private getRadialStamp(
@@ -6578,9 +6772,10 @@ export class GameSimulation {
     // Proportional 2.5D panning camera: characters stay scaled to bridges, doors, and props
     // while the steeper ISO_PITCH view pans smoothly across the 6x6 (36-chunk) arena grid.
     const isPortraitView = height > width;
-    const baseWorldPx = isPortraitView
+    const bossZoomFactor = 1 - this.bossCamZoomOffset;
+    const baseWorldPx = (isPortraitView
       ? Math.max(26.0, Math.min(35.0, width / 13.8))
-      : Math.max(30.0, Math.min(41.0, Math.min(width, height) / 19.2));
+      : Math.max(30.0, Math.min(41.0, Math.min(width, height) / 19.2))) * bossZoomFactor;
     const worldPx = Math.max(baseWorldPx, width / landscapeW, height / (landscapeH * ISO_PITCH));
     const scaleRatio = worldPx / 42;
     setVfxWorldScale(worldPx);
@@ -7204,6 +7399,19 @@ export class GameSimulation {
             const drawH = scaledVis * (e.isBoss ? 1.24 : 1.16);
             const drawW = drawH * aspect;
             ctx.drawImage(gothicEnemySprite, -drawW * 0.5, -drawH * 0.92, drawW, drawH);
+            if (e.riverChillTimer > 0 && e.hitFlash <= 0) {
+              // Black-Water Chill frost-blue tint overlay
+              this.drawHitFlashOverlay(
+                ctx,
+                gothicEnemySprite,
+                -drawW * 0.5,
+                -drawH * 0.92,
+                drawW,
+                drawH,
+                '#38BDF8',
+                Math.min(0.32, e.riverChillTimer * 0.28),
+              );
+            }
             if (e.hitFlash > 0) {
               // Crisp white/crimson hit-flash contrast
               const flashTint = e.isBoss && e.hitFlash < 0.05 ? '#FF2A55' : '#FFFFFF';
@@ -7293,12 +7501,22 @@ export class GameSimulation {
           this.drawRadialStamp(ctx, auraStamp, sp.x, sp.y - heroDrawH * 0.36, auraR, auraR, 1);
         }
 
-        // Cached beat-synced hero footing luminance
+        const heroSkinDef = getSkinById(this.profile.equippedHeroSkin);
+        const hasCustomHeroSkin = Boolean(heroSkinDef && heroSkinDef.id !== 'hero_default');
+
+        // Cached beat-synced hero footing luminance (accented by equipped cosmetic skin when active)
         const footRad = 22 * scaleRatio * (1 + beatWave * 0.06);
         const footStamp =
           this.crimsonOverdriveTimer > 0
             ? this.getRadialStamp('hero_foot_crimson', 'rgba(244, 63, 94, 0.26)', 'rgba(244, 63, 94, 0.09)', 'rgba(244, 63, 94, 0)')
-            : this.getRadialStamp('hero_foot_violet', 'rgba(168, 85, 247, 0.24)', 'rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0)');
+            : hasCustomHeroSkin && heroSkinDef
+              ? this.getRadialStamp(
+                  `hero_foot_skin_${heroSkinDef.id}`,
+                  `${heroSkinDef.accentHex}44`,
+                  `${heroSkinDef.accentHex}18`,
+                  `${heroSkinDef.accentHex}00`,
+                )
+              : this.getRadialStamp('hero_foot_violet', 'rgba(168, 85, 247, 0.24)', 'rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0)');
         this.drawRadialStamp(ctx, footStamp, sp.x, sp.y + 3, footRad, footRad * 0.5, 1);
 
         const gothicHeroSprite = getGothicUnitSprite(equippedHeroSkin, biomeTheme);
@@ -7310,7 +7528,13 @@ export class GameSimulation {
           const aspect = gothicHeroSprite.width / Math.max(1, gothicHeroSprite.height);
           const drawH = Math.round(heroDrawH * 1.04);
           const drawW = drawH * aspect;
+          if (hasCustomHeroSkin && heroSkinDef?.tintFilter && equippedHeroSkin === 'hero_hooded' && 'filter' in ctx) {
+            ctx.filter = heroSkinDef.tintFilter;
+          }
           ctx.drawImage(gothicHeroSprite, -drawW * 0.5, -drawH * 0.94, drawW, drawH);
+          if ('filter' in ctx && ctx.filter !== 'none') {
+            ctx.filter = 'none';
+          }
           if (this.playerHitFlash > 0) {
             // Crisp crimson-white hit-flash contrast on hero damage
             const heroTint = this.playerHitFlash > 0.13 ? '#FFFFFF' : '#FF2A55';
@@ -7332,6 +7556,9 @@ export class GameSimulation {
     });
 
     // 2.5D Animated Canon Stylized Little Bot (biome-harmonized & strictly inside cliff/walls!)
+    const equippedBotSkin = this.getEquippedBotSkinKey();
+    const botSkinDef = getSkinById(this.profile.equippedBotSkin);
+    const hasCustomBotSkin = Boolean(botSkinDef && botSkinDef.id !== 'bot_default');
     const rawBotX = this.px + Math.cos(this.blueBotAngle) * 1.45;
     const rawBotY = this.py + Math.sin(this.blueBotAngle) * 1.45;
     const botWallMargin = isPaintedClifftop ? 0.45 : 0.65;
@@ -7342,7 +7569,7 @@ export class GameSimulation {
       y: botY,
       draw: () => {
         const sp = toScreen(botX, botY);
-        const gothicBotSprite = getGothicUnitSprite('lilbot', biomeTheme);
+        const gothicBotSprite = getGothicUnitSprite(equippedBotSkin, biomeTheme);
         const bob = -Math.abs(Math.sin(this.simTime * 5.6)) * 3.4;
         ctx.save();
         this.drawRadialStamp(
@@ -7355,13 +7582,28 @@ export class GameSimulation {
           0.46,
         );
         this.drawRadialStamp(ctx, enemyShadowStamp, sp.x, sp.y + 3, 13 * scaleRatio, 6 * scaleRatio, 0.92);
+        if (hasCustomBotSkin && botSkinDef) {
+          const botAuraStamp = this.getRadialStamp(
+            `bot_aura_skin_${botSkinDef.id}`,
+            `${botSkinDef.accentHex}44`,
+            `${botSkinDef.accentHex}16`,
+            `${botSkinDef.accentHex}00`,
+          );
+          this.drawRadialStamp(ctx, botAuraStamp, sp.x, sp.y + 2, 16 * scaleRatio, 8 * scaleRatio, 0.9);
+        }
         if (gothicBotSprite) {
           ctx.translate(sp.x, sp.y + 2 + bob);
           if (!this.heroFacingRight) ctx.scale(-1, 1);
           const aspect = gothicBotSprite.width / Math.max(1, gothicBotSprite.height);
           const drawH = Math.round(worldPx * 1.22);
           const drawW = drawH * aspect;
+          if (hasCustomBotSkin && botSkinDef?.tintFilter && equippedBotSkin === 'lilbot' && 'filter' in ctx) {
+            ctx.filter = botSkinDef.tintFilter;
+          }
           ctx.drawImage(gothicBotSprite, -drawW * 0.5, -drawH * 0.94, drawW, drawH);
+          if ('filter' in ctx && ctx.filter !== 'none') {
+            ctx.filter = 'none';
+          }
         }
         ctx.restore();
       },
@@ -7488,6 +7730,9 @@ export class GameSimulation {
       ctx.fillText(f.text, sp.x, sp.y - 28);
     }
     ctx.restore();
+
+    // 12. Zero-GC Cursed VHS Broadcast Post-Pass (whisper-subtle scanlines, per-tape edge vignette & reactive glitch bursts)
+    this.vhsFx.render(ctx, width, height, this.simTime);
 
     ctx.restore();
   }

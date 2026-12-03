@@ -287,6 +287,9 @@ export interface TrackLevelDef {
   index: number;
   displayName: string;
   archiveCode: string;
+  tapeCode?: string;
+  channelLabel?: string;
+  cassetteLabel?: string;
   subtitle: string;
   toneMode: 'SatireTechOccult' | 'SolemnHaunting';
   audioUrl: string;
@@ -390,6 +393,10 @@ export interface TrackMasteryRecord {
   bestKills: number;
 }
 
+export type VhsFxMode = 'full' | 'reduced' | 'off';
+
+export type ThumbstickMode = 'fixed' | 'dynamic';
+
 export type ThumbstickSize = 'standard' | 'large' | 'xlarge';
 
 export const THUMBSTICK_METRICS: Record<
@@ -470,6 +477,11 @@ export interface PlayerProfile {
   screenShake: boolean;
   thumbstickSize?: ThumbstickSize;
   thumbstickScale?: number;
+  vhsFxMode?: VhsFxMode;
+  thumbstickMode?: ThumbstickMode;
+  equippedHeroSkin?: string;
+  equippedBotSkin?: string;
+  unlockedSkins?: string[];
 }
 
 export interface HudSnapshot {
@@ -516,6 +528,11 @@ export interface HudSnapshot {
   combatLog: Array<{ id: number; text: string; color: string }>;
   obsidianWard?: number;
   momentumStacks?: number;
+  beatPulse?: number;
+  onBeatWindow?: boolean;
+  vhsBurstIntensity?: number;
+  tapeCode?: string;
+  channelLabel?: string;
   minimap: {
     playerX: number;
     playerY: number;

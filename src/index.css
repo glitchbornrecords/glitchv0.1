@@ -797,6 +797,133 @@
     0 0 18px rgba(225, 29, 72, 0.28);
 }
 
+/* ==========================================================================
+ * GRIM INK-COMIC × CURSED VHS BROADCAST UTILITIES (GPU-Friendly, Zero Blur)
+ * ========================================================================== */
+
+/* Ultra-subtle 2.5-3% repeating scanline overlay (pointer-events: none, zero text blur) */
+.vhs-scanlines {
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.024) 0px,
+    rgba(255, 255, 255, 0.024) 1px,
+    rgba(0, 0, 0, 0.03) 1px,
+    rgba(0, 0, 0, 0.03) 3px
+  );
+  background-size: 100% 3px;
+}
+
+/* Crisp tabular VHS broadcast OSD styling */
+.vhs-osd-font {
+  font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', 'Consolas', 'Inter', monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(4, 3, 10, 0.92);
+}
+
+/* Brief 420ms Tape-Insertion tracking sweep overlay */
+@keyframes vhsTrackingSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18%, 0);
+  }
+  18% {
+    opacity: 0.9;
+  }
+  72% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 115%, 0);
+  }
+}
+
+.vhs-tracking-overlay {
+  pointer-events: none;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 4, 10, 0.82) 0%,
+    rgba(16, 12, 28, 0.68) 48%,
+    rgba(5, 4, 10, 0.86) 100%
+  );
+}
+
+.vhs-tracking-overlay::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 22%;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.14) 22%,
+    rgba(244, 240, 255, 0.24) 48%,
+    rgba(225, 29, 72, 0.16) 76%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vhs-tracking-overlay::after {
+    animation: vhsTrackingSweep 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vhs-tracking-overlay::after {
+    opacity: 0.2;
+  }
+}
+
+/* Subtle chromatic edge shadow pulse & REC dot blink (strictly reduced-motion gated) */
+@keyframes vhsRgbBurstPulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 2px 0 0 rgba(225, 29, 72, 0.36),
+      inset -2px 0 0 rgba(56, 189, 248, 0.36),
+      inset 0 0 18px rgba(168, 85, 247, 0.16);
+  }
+  50% {
+    box-shadow:
+      inset 3px 0 0 rgba(244, 63, 94, 0.54),
+      inset -3px 0 0 rgba(56, 189, 248, 0.54),
+      inset 0 0 24px rgba(192, 132, 252, 0.26);
+  }
+}
+
+@keyframes vhsRecPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.32;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vhs-rgb-burst {
+    box-shadow:
+      inset 2px 0 0 rgba(225, 29, 72, 0.4),
+      inset -2px 0 0 rgba(56, 189, 248, 0.4),
+      inset 0 0 20px rgba(168, 85, 247, 0.18);
+    animation: vhsRgbBurstPulse 160ms steps(2, end) infinite;
+  }
+
+  .vhs-rec-dot {
+    animation: vhsRecPulse 1.15s ease-in-out infinite;
+  }
+}
+
 /* Custom sleek scrollbar (internal lists only) */
 ::-webkit-scrollbar {
   width: 4px;

@@ -160,6 +160,7 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
   };
 
   const latestRelease = RELEASE_NOTES[0];
+  const vhsEnabled = (profile.vhsFxMode ?? 'full') !== 'off';
   const saveSummary =
     profile.totalExtractedRuns === 0 && profile.totalKills === 0
       ? `Level ${profile.overallLevel} · Fresh Playthrough`
@@ -194,10 +195,18 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
               'linear-gradient(180deg, rgba(5,4,10,0.82) 0%, rgba(5,4,10,0.22) 26%, rgba(5,4,10,0.08) 50%, rgba(5,4,10,0.68) 74%, rgba(5,4,10,0.96) 100%)',
           }}
         />
+        {vhsEnabled && <div className="vhs-scanlines absolute inset-0" />}
+        {vhsEnabled && exiting && <div className="vhs-tracking-overlay absolute inset-0" />}
       </div>
 
-      {/* TOP TITLE LOCKUP */}
-      <header className="pt-safe relative z-10 flex flex-col items-center px-5 pt-7 text-center">
+      {/* TOP TITLE LOCKUP + CURSED VHS BROADCAST DECK OSD */}
+      <header className="pt-safe relative z-10 flex flex-col items-center px-5 pt-6 text-center">
+        <div className="vhs-osd-font mb-2 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#090712]/80 px-3 py-1 text-[10px] font-bold text-[#E9D5FF]">
+          <span className="text-[#4ADE80]" aria-hidden="true">
+            ▶
+          </span>
+          <span>PLAY // CH-00 SANCTUARY DECK</span>
+        </div>
         <h1 className="font-glitch text-spectral text-3xl font-black tracking-[0.14em] sm:text-4xl">
           GLITCHBORN
         </h1>
@@ -266,16 +275,34 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
             </div>
           )}
 
-          {/* Live Startup Loading Progress Bar */}
+          {/* Live Startup VHS TRACKING Bar */}
           <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-[#D6CEEA]">{stageLabel}</span>
-              <span className="font-mono-num font-bold text-[#E9D5FF]">{progress}%</span>
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="flex min-w-0 items-center gap-1.5 truncate text-[#D6CEEA]">
+                <span className="vhs-osd-font shrink-0 text-[9.5px] font-bold text-[#C084FC]">
+                  {ready ? 'TRACKING LOCKED' : 'TRACKING'}
+                </span>
+                <span aria-hidden="true" className="text-white/30">
+                  //
+                </span>
+                <span className="truncate">{stageLabel}</span>
+              </span>
+              <span className="vhs-osd-font shrink-0 text-[10px] font-bold text-[#E9D5FF]">
+                {progress}%
+              </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[#07050D]">
+            <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#07050D]">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] via-[#C084FC] to-[#38BDF8] transition-all duration-200"
                 style={{ width: `${progress}%` }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-30"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(90deg, transparent 0px, transparent 10px, rgba(5,4,10,0.75) 10px, rgba(5,4,10,0.75) 12px)',
+                }}
               />
             </div>
           </div>
@@ -291,7 +318,7 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
               disabled={!ready}
               className="stone-button-primary min-h-[48px] w-full font-display text-sm font-bold tracking-wider text-white disabled:opacity-55 cursor-pointer"
             >
-              {ready ? 'Enter Sanctuary' : 'Loading Sanctuary...'}
+              {ready ? 'INSERT TAPE / ENTER SANCTUARY' : 'TRACKING SANCTUARY DECK...'}
             </button>
           </div>
         </div>

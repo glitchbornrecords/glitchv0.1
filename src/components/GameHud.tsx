@@ -4,6 +4,7 @@ import {
   HudSnapshot,
   MAX_SYNERGIES_PER_SKILL,
   TrackLevelDef,
+  VhsFxMode,
 } from '../data/types';
 import { ACTIVE_BOOSTS, CORE_SKILLS } from '../data/skills';
 import { useGothicUnitThumb } from '../engine/GothicUnitSprites';
@@ -14,6 +15,7 @@ import { ActiveBoostIcon } from './ActiveBoostIcon';
 interface GameHudProps {
   hud: HudSnapshot;
   track: TrackLevelDef;
+  vhsFxMode?: VhsFxMode;
   onTriggerBoost: () => void;
   onOpenBackpack: () => void;
   onOpenTotals: () => void;
@@ -27,14 +29,23 @@ function formatClock(sec: number): string {
   return `${m}:${r.toString().padStart(2, '0')}`;
 }
 
+function formatVhsTimecode(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m.toString().padStart(2, '0')}:${r.toString().padStart(2, '0')}`;
+}
+
 /**
  * PANEL 1 CORE HUD + PANEL 16 SEPIA-STONE MINIMAP (Android Portrait & Landscape)
  * - Octagonal hero crest, beveled HP/MP/XP blades, up to 5 active skill slots with live X/10 synergy counts
  * - 50% Phase-2 Overdrive Boss HP bar, >= 44px Android thumb ergonomics, <= 15% HUD footprint, zero backdrop-blur
+ * - Diegetic Beat-Ring pulse around Active Boost + Minimal Crisp VHS Broadcast OSD
  */
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   track,
+  vhsFxMode = 'full',
   onTriggerBoost,
   onOpenBackpack,
   onOpenTotals,
@@ -50,14 +61,30 @@ export const GameHud: React.FC<GameHudProps> = ({
     Math.min(100, (hud.boostCooldown / Math.max(0.1, hud.boostCooldownMax)) * 100),
   );
   const canCastBoost = hud.boostCooldown <= 0.05 && hud.mp >= hud.boostMpCost;
+  const beatPulse = Math.max(0, Math.min(1, hud.beatPulse ?? 0));
+  const onBeatWindow = Boolean(hud.onBeatWindow);
+  const vhsBurstActive = (hud.vhsBurstIntensity ?? 0) > 0.35 && vhsFxMode !== 'off';
+  const channelLabel = hud.channelLabel ?? track.channelLabel ?? 'CH-01';
+  const tapeCode = hud.tapeCode ?? track.tapeCode ?? 'TAPE 01';
 
   const mapExtent = Math.ceil(hud.minimap.arenaRadius + 3);
   const boundaryPolyline = hud.minimap.boundaryPoints
     .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
     .join(' ');
 
+  const beatRingScale = 1 + beatPulse * (onBeatWindow ? 0.14 : 0.075);
+  const beatRingOpacity = canCastBoost
+    ? onBeatWindow
+      ? Math.min(1, 0.72 + beatPulse * 0.28)
+      : 0.22 + beatPulse * 0.42
+    : 0.1 + beatPulse * 0.18;
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 select-none overflow-hidden">
+    <div
+      className={`pointer-events-none fixed inset-0 z-20 select-none overflow-hidden${
+        vhsBurstActive ? ' vhs-rgb-burst' : ''
+      }`}
+    >
       {/* TOP BAR ROW */}
       <div className="pt-safe flex items-start justify-between gap-2 px-2.5 pb-1 pt-2 sm:px-4 sm:pt-3">
         {/* TOP-LEFT: Panel 1 Core HUD Crest + HP/MP Blades + 5 Active Skill Slots */}
@@ -170,8 +197,28 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* TOP-RIGHT: Circular Gothic Astrolabe Fog Minimap Bezel */}
-        <div className="flex flex-col items-end gap-1.5">
+        {/* TOP-RIGHT: Minimal Crisp VHS Broadcast OSD + Circular Gothic Astrolabe Fog Minimap Bezel */}
+        <div className="flex flex-col items-end gap-1">
+          {vhsFxMode !== 'off' && (
+            <div className="vhs-osd-font flex flex-col items-end rounded-md border border-white/10 bg-[#08060F]/82 px-1.5 py-0.5 text-[9px] leading-tight text-[#E9D5FF]">
+              <div className="flex items-center gap-1 font-bold">
+                <span className="inline-flex items-center gap-1 text-[#FB7185]">
+                  <span>REC</span>
+                  <span
+                    className={`inline-block h-1.5 w-1.5 rounded-full bg-[#E11D48] shadow-[0_0_6px_#E11D48] ${
+                      vhsFxMode === 'full' ? 'vhs-rec-dot' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </span>
+                <span className="text-white/35">·</span>
+                <span className="text-[#F5ECFF]">{formatVhsTimecode(hud.songTime)}</span>
+              </div>
+              <div className="text-[8.5px] font-semibold text-[#C4B5FD]">
+                {channelLabel} • {tapeCode}
+              </div>
+            </div>
+          )}
           <div className="gothic-minimap-bezel h-[82px] w-[82px] overflow-hidden p-1">
             <svg
               viewBox={`${-mapExtent} ${-mapExtent} ${mapExtent * 2} ${mapExtent * 2}`}
@@ -514,43 +561,78 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onTriggerBoost}
-            disabled={!canCastBoost}
-            className="relative flex h-[74px] w-[74px] flex-col items-center justify-center overflow-hidden rounded-full transition-transform active:scale-95 disabled:opacity-75 cursor-pointer"
-            style={{
-              background: canCastBoost
-                ? `radial-gradient(circle at 38% 32%, ${boostMeta.color}66, #131020 76%)`
-                : 'radial-gradient(circle, #141122 0%, #0B0914 82%)',
-              boxShadow: canCastBoost
-                ? `0 0 26px ${boostMeta.color}55, inset 0 0 14px ${boostMeta.color}38`
-                : '0 8px 20px rgba(0,0,0,0.65), inset 0 0 12px rgba(255,255,255,0.06)',
-            }}
-          >
-            <ActiveBoostIcon
-              kind={boostMeta.kind}
-              size={46}
-              active={canCastBoost}
-              dimmed={!canCastBoost}
+          <div className="relative flex items-center justify-center">
+            {/* Diegetic Beat-Ring Pulse around Active Boost (brightens smoothly during ±0.14s On-Beat +25% window) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1.5 rounded-full transition-colors duration-75 will-change-transform"
+              style={{
+                transform: `scale(${beatRingScale.toFixed(3)})`,
+                opacity: Number(beatRingOpacity.toFixed(3)),
+                border:
+                  onBeatWindow && canCastBoost
+                    ? '2px solid rgba(254, 240, 138, 0.95)'
+                    : `1.5px solid ${boostMeta.color}${canCastBoost ? 'CC' : '55'}`,
+                boxShadow:
+                  onBeatWindow && canCastBoost
+                    ? `0 0 18px rgba(254, 240, 138, 0.72), 0 0 28px ${boostMeta.color}88`
+                    : canCastBoost
+                      ? `0 0 ${Math.round(8 + beatPulse * 10)}px ${boostMeta.color}66`
+                      : 'none',
+              }}
             />
-            <span className="mt-0.5 font-mono-num text-[10px] font-extrabold text-white drop-shadow">
-              {hud.boostCooldown > 0.05
-                ? `${hud.boostCooldown.toFixed(1)}s`
-                : `${hud.boostMpCost} MP`}
-            </span>
-
-            {hud.boostCooldown > 0.05 && (
-              <div
-                className="pointer-events-none absolute bottom-0 left-0 right-0 bg-[#050408]/75"
-                style={{ height: `${cdPct}%` }}
+            {onBeatWindow && canCastBoost && (
+              <span
+                aria-hidden="true"
+                className="vhs-osd-font pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#090712]/90 px-1 py-0.5 text-[8px] font-extrabold text-[#FEF08A] shadow-[0_0_10px_rgba(254,240,138,0.45)]"
+              >
+                BEAT +25%
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onTriggerBoost}
+              disabled={!canCastBoost}
+              className="relative flex h-[74px] w-[74px] flex-col items-center justify-center overflow-hidden rounded-full transition-transform active:scale-95 disabled:opacity-75 cursor-pointer"
+              style={{
+                background: canCastBoost
+                  ? `radial-gradient(circle at 38% 32%, ${boostMeta.color}66, #131020 76%)`
+                  : 'radial-gradient(circle, #141122 0%, #0B0914 82%)',
+                boxShadow: canCastBoost
+                  ? onBeatWindow
+                    ? `0 0 30px rgba(254, 240, 138, 0.48), 0 0 26px ${boostMeta.color}66, inset 0 0 16px rgba(254, 240, 138, 0.34)`
+                    : `0 0 26px ${boostMeta.color}55, inset 0 0 14px ${boostMeta.color}38`
+                  : '0 8px 20px rgba(0,0,0,0.65), inset 0 0 12px rgba(255,255,255,0.06)',
+              }}
+            >
+              <ActiveBoostIcon
+                kind={boostMeta.kind}
+                size={46}
+                active={canCastBoost}
+                dimmed={!canCastBoost}
               />
-            )}
+              <span className="mt-0.5 font-mono-num text-[10px] font-extrabold text-white drop-shadow">
+                {hud.boostCooldown > 0.05
+                  ? `${hud.boostCooldown.toFixed(1)}s`
+                  : `${hud.boostMpCost} MP`}
+              </span>
 
-            {canCastBoost && (
-              <Zap className="pointer-events-none absolute right-1.5 top-1.5 h-3.5 w-3.5 text-[#FEF08A]" />
-            )}
-          </button>
+              {hud.boostCooldown > 0.05 && (
+                <div
+                  className="pointer-events-none absolute bottom-0 left-0 right-0 bg-[#050408]/75"
+                  style={{ height: `${cdPct}%` }}
+                />
+              )}
+
+              {canCastBoost && (
+                <Zap
+                  className={`pointer-events-none absolute right-1.5 top-1.5 h-3.5 w-3.5 transition-transform duration-75 ${
+                    onBeatWindow ? 'scale-115 text-[#FEF08A]' : 'text-[#FEF08A]/85'
+                  }`}
+                />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

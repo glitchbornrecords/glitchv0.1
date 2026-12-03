@@ -32,6 +32,8 @@ import {
   TacticalAbilityId,
 } from '../data/types';
 import { TRACK_CATALOG } from '../data/tracks';
+import { EPISODE_TAPES, getEpisodeByTrackId } from '../data/episodes';
+import { BOT_SKINS, CosmeticSkinDef, HERO_SKINS } from '../data/skins';
 import {
   ALL_ACTIVE_BOOSTS,
   CORE_SKILLS,
@@ -196,8 +198,8 @@ const PANEL_META: Record<
     shape: 'scroll',
   },
   portal: {
-    title: 'Crypt Track Portal',
-    subtitle: 'Attune Archive track & Risk Tier before dropping in',
+    title: 'Broadcast Deck · Portal',
+    subtitle: 'Insert Cursed VHS Tape, set Risk Tier & seal Risk Contracts',
     accent: '#C084FC',
     shape: 'portal',
   },
@@ -244,6 +246,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
   onPlayMergeSfx,
 }) => {
   const [activeTab, setActiveTab] = useState<GothicPanelId>(initialTab);
+  const [characterSubTab, setCharacterSubTab] = useState<'stats' | 'wardrobe'>('stats');
   const [effectsView, setEffectsView] = useState<'boost' | 'ledger'>('boost');
   const [lexiconIdx, setLexiconIdx] = useState<number>(0);
   const [lexiconSubTab, setLexiconSubTab] = useState<'folios' | 'achievements' | 'tactical'>('folios');
@@ -343,6 +346,8 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
 
   const currentEnemy = ALL_ENEMIES[lexiconIdx] ?? ALL_ENEMIES[0];
   const currentEnemyThumb = useGothicUnitThumb(currentEnemy.archetype);
+  const heroSkinThumb = useGothicUnitThumb('hero_hooded');
+  const botSkinThumb = useGothicUnitThumb('blue_bot');
   const currentEnemyKills = profile.lexiconKills[currentEnemy.archetype] ?? 0;
   const currentEnemyMilestones = useMemo(
     () => getEnemyBestiaryMilestones(currentEnemy.archetype),
@@ -858,10 +863,179 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
           </div>
         }
       >
-        {/* CHARACTER SHEET */}
-        {activeTab === 'character' && (
-          <BuildTotalsView totals={hubTotals} section="character" />
-        )}
+        {/* CHARACTER SHEET + WARDROBE / SKINS */}
+        {activeTab === 'character' && (() => {
+          const equippedHeroSkin = profile.equippedHeroSkin ?? 'hero_default';
+          const equippedBotSkin = profile.equippedBotSkin ?? 'bot_default';
+          const handleEquipSkin = (skin: CosmeticSkinDef) => {
+            const nextUnlocked = Array.from(
+              new Set([...(profile.unlockedSkins ?? []), skin.id]),
+            );
+            onUpdateProfile({
+              ...profile,
+              unlockedSkins: nextUnlocked,
+              ...(skin.target === 'hero'
+                ? { equippedHeroSkin: skin.id }
+                : { equippedBotSkin: skin.id }),
+            });
+            onPlayMergeSfx();
+          };
+
+          const renderSkinCard = (skin: CosmeticSkinDef, equipped: boolean, thumbUrl: string | null) => (
+            <button
+              key={skin.id}
+              type="button"
+              onClick={() => handleEquipSkin(skin)}
+              className="iron-grid-cell flex items-center gap-3 p-2.5 text-left transition-transform active:scale-[0.99] cursor-pointer"
+              style={{
+                borderLeft: `3px solid ${skin.accentHex}`,
+                background: equipped
+                  ? `radial-gradient(ellipse at 0% 50%, ${skin.accentHex}2A, rgba(18, 14, 30, 0.96) 76%)`
+                  : `radial-gradient(ellipse at 0% 50%, ${skin.accentHex}10, rgba(13, 11, 22, 0.92) 72%)`,
+                boxShadow: equipped
+                  ? `0 0 20px ${skin.accentHex}26, inset 0 1px 0 rgba(255,255,255,0.1)`
+                  : undefined,
+              }}
+            >
+              <div
+                className="relic-medallion relative flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden bg-[#0B0914] p-1"
+                style={{
+                  boxShadow: `0 0 14px ${skin.accentHex}34, inset 0 0 10px rgba(7,6,12,0.85)`,
+                }}
+              >
+                {thumbUrl ? (
+                  <img
+                    src={thumbUrl}
+                    alt={skin.name}
+                    className="h-full w-full object-contain"
+                    style={{ filter: skin.tintFilter }}
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="text-lg">{skin.badgeGlyph}</span>
+                )}
+                <span
+                  className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#090712] text-[10px]"
+                  style={{ color: skin.accentHex }}
+                >
+                  {skin.badgeGlyph}
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className="font-display truncate text-xs font-bold sm:text-sm"
+                    style={{ color: equipped ? '#FAF5FF' : skin.accentHex }}
+                  >
+                    {skin.name}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono-num text-[9px] font-extrabold uppercase ${
+                      equipped
+                        ? 'bg-[#4ADE80]/20 text-[#4ADE80]'
+                        : 'bg-white/[0.06] text-[#C4B5E0]'
+                    }`}
+                  >
+                    {equipped ? 'EQUIPPED' : skin.rarity}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-[#D6CEEA]">
+                  {skin.tagline}
+                </p>
+                <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-[9px] text-[#9C95B4]">
+                  <span className="truncate">{skin.unlockHint}</span>
+                  {!equipped && (
+                    <span className="shrink-0 font-bold text-[#C084FC]">TAP TO EQUIP</span>
+                  )}
+                </div>
+              </div>
+            </button>
+          );
+
+          return (
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCharacterSubTab('stats')}
+                    className={`min-h-[36px] rounded-lg px-3 text-xs font-display font-bold cursor-pointer ${
+                      characterSubTab === 'stats'
+                        ? 'gothic-ribbon-tab-active text-white'
+                        : 'gothic-ribbon-tab text-[#9C95B4]'
+                    }`}
+                  >
+                    Stats &amp; Build
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCharacterSubTab('wardrobe')}
+                    className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-display font-bold cursor-pointer ${
+                      characterSubTab === 'wardrobe'
+                        ? 'gothic-ribbon-tab-active text-white'
+                        : 'gothic-ribbon-tab text-[#9C95B4]'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#FBBF24]" />
+                    Wardrobe &amp; Skins
+                  </button>
+                </div>
+              </div>
+
+              {characterSubTab === 'stats' ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <BuildTotalsView totals={hubTotals} section="character" />
+                </div>
+              ) : (
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
+                  <div className="stone-card p-2.5 text-[11px] text-[#CFC6E4]">
+                    <span className="font-display font-bold text-[#FBBF24]">
+                      Playtest Wardrobe Unlocked:
+                    </span>{' '}
+                    Swap your <strong className="text-white">GlitchBorn Hero</strong> and{' '}
+                    <strong className="text-[#38BDF8]">Lilbot Companion</strong> skins anytime
+                    before dropping into the broadcast deck.
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <h3 className="font-display text-xs font-bold tracking-wider text-spectral">
+                        HERO SKINS ({HERO_SKINS.length})
+                      </h3>
+                      <span className="font-mono-num text-[10px] text-[#C084FC]">
+                        Active:{' '}
+                        {HERO_SKINS.find((s) => s.id === equippedHeroSkin)?.name ?? 'Canon'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {HERO_SKINS.map((skin) =>
+                        renderSkinCard(skin, equippedHeroSkin === skin.id, heroSkinThumb),
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <h3 className="font-display text-xs font-bold tracking-wider text-spectral">
+                        LILBOT COMPANION SKINS ({BOT_SKINS.length})
+                      </h3>
+                      <span className="font-mono-num text-[10px] text-[#38BDF8]">
+                        Active:{' '}
+                        {BOT_SKINS.find((s) => s.id === equippedBotSkin)?.name ?? 'Canon Blue'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {BOT_SKINS.map((skin) =>
+                        renderSkinCard(skin, equippedBotSkin === skin.id, botSkinThumb),
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* GLITCH-SATCHEL */}
         {activeTab === 'pack' && (
@@ -2408,16 +2582,48 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                       const mRec = getTrackMasteryRecord(profile, tr.trackId);
                       const mRank = computeTrackMasteryRank(mRec);
                       const milestones = getTrackMasteryMilestones(tr.trackId, tr.displayName);
+                      const episode = getEpisodeByTrackId(tr.trackId);
+                      const vhs = episode.vhsProfile;
+                      const tapeCode = tr.tapeCode ?? vhs.tapeCode;
+                      const channelLabel = tr.channelLabel ?? vhs.channelLabel;
                       return (
                         <div
                           key={tr.trackId}
                           className="stone-card flex flex-col overflow-hidden"
                           style={{
+                            borderLeft: `5px solid ${vhs.cassetteAccent}`,
                             boxShadow: active
-                              ? '0 0 28px rgba(168,85,247,0.32), inset 0 1px 0 rgba(255,255,255,0.12)'
+                              ? `0 0 28px ${vhs.cassetteAccent}44, inset 0 1px 0 rgba(255,255,255,0.14)`
                               : undefined,
                           }}
                         >
+                          {/* Cursed VHS Cassette Top Spine Rail */}
+                          <div
+                            className="vhs-osd-font flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090712]/95 px-2.5 py-1.5 font-mono-num text-[10px]"
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className="inline-block h-2 w-2 shrink-0 rounded-full"
+                                style={{
+                                  backgroundColor: vhs.cassetteAccent,
+                                  boxShadow: `0 0 8px ${vhs.cassetteAccent}`,
+                                }}
+                              />
+                              <span
+                                className="shrink-0 font-extrabold tracking-wider"
+                                style={{ color: vhs.cassetteAccent }}
+                              >
+                                {tapeCode} / {channelLabel}
+                              </span>
+                              <span className="truncate rounded bg-white/[0.06] px-1.5 py-0.5 text-[9px] font-semibold text-[#D6CEEA]">
+                                {episode.genreTag}
+                              </span>
+                            </div>
+                            <span className="shrink-0 text-[9px] tracking-[0.2em] text-[#8E84AA]">
+                              ◉ VHS ◉
+                            </span>
+                          </div>
+
                           <button
                             type="button"
                             onClick={() => {
@@ -2445,8 +2651,11 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                                 Mastery {mRank.rank}/10 · {mRank.title}
                               </span>
                               {active && (
-                                <span className="absolute right-2 top-2 rounded-lg bg-[#6D28D9]/90 px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-white shadow">
-                                  ATTUNED
+                                <span
+                                  className="absolute right-2 top-2 rounded-lg px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-white shadow"
+                                  style={{ backgroundColor: vhs.cassetteAccent }}
+                                >
+                                  DECK LOADED
                                 </span>
                               )}
                             </div>
@@ -2521,6 +2730,57 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                         </div>
                       );
                     })}
+
+                    {/* LOCKED / ENCRYPTED SEASONAL TEASER CASSETTES (e.g. TAPE 03: CURSERY RHYMEZ) */}
+                    {EPISODE_TAPES.filter(
+                      (ep) => !TRACK_CATALOG.some((tr) => tr.trackId === ep.trackId),
+                    ).map((teaser) => (
+                      <div
+                        key={teaser.trackId}
+                        className="stone-card flex flex-col overflow-hidden opacity-80"
+                        style={{
+                          borderLeft: `5px solid ${teaser.vhsProfile.cassetteAccent}`,
+                          background: `radial-gradient(ellipse at 12% 18%, ${teaser.vhsProfile.cassetteAccent}1C, rgba(11, 8, 18, 0.96) 72%)`,
+                        }}
+                      >
+                        <div className="vhs-osd-font flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090712]/95 px-2.5 py-1.5 font-mono-num text-[10px]">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <Lock
+                              className="h-3 w-3 shrink-0"
+                              style={{ color: teaser.vhsProfile.cassetteAccent }}
+                            />
+                            <span
+                              className="shrink-0 font-extrabold tracking-wider"
+                              style={{ color: teaser.vhsProfile.cassetteAccent }}
+                            >
+                              {teaser.tapeCode} / {teaser.channelLabel}
+                            </span>
+                            <span className="truncate rounded bg-white/[0.06] px-1.5 py-0.5 text-[9px] font-semibold text-[#D6CEEA]">
+                              {teaser.genreTag}
+                            </span>
+                          </div>
+                          <span className="shrink-0 rounded bg-[#F43F5E]/20 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-[#FDA4AF]">
+                            ENCRYPTED SIGNAL
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-glitch text-lg text-[#F3E8FF]">
+                              {teaser.title}
+                            </span>
+                            <span className="font-mono-num text-[10px] font-bold text-[#FACC15]">
+                              [LOCKED TAPE]
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs font-semibold text-[#D6CEEA]">
+                            {teaser.subtitle}
+                          </div>
+                          <p className="mt-1.5 font-mono-num text-[10px] leading-snug text-[#B4A2CE]">
+                            {teaser.storyBeats[0]}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
@@ -2689,7 +2949,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                   className="stone-button-primary flex h-12 shrink-0 w-full items-center justify-center gap-2 font-display text-sm font-extrabold tracking-wide text-white cursor-pointer sm:h-13 sm:text-base"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  ENTER {activeTrack.displayName.toUpperCase()} CRYPT
+                  INSERT {activeTrack.tapeCode ?? getEpisodeByTrackId(activeTrack.trackId).tapeCode} · {activeTrack.displayName.toUpperCase()}
                   {activeContracts.length > 0 ? ` · ${activeContracts.length} SEALS` : ''}
                 </button>
               </div>

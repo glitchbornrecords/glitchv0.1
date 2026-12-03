@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { RotateCcw, SlidersHorizontal, Volume2 } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal, Tv, Volume2 } from 'lucide-react';
 import {
   PlayerProfile,
   ThumbstickSize,
   getResolvedThumbstickMetrics,
 } from '../data/types';
 
-export type ThumbstickMode = 'dynamic' | 'fixed';
+export type ThumbstickMode = 'fixed' | 'dynamic';
+export type VhsFxMode = 'full' | 'reduced' | 'off';
 
 const THUMBSTICK_MODE_KEY = 'crypt_extractor_thumbstick_mode_v1';
 
@@ -17,16 +18,22 @@ const THUMBSTICK_SIZE_OPTIONS: Array<{ id: ThumbstickSize; label: string }> = [
 ];
 
 const THUMBSTICK_MODE_OPTIONS: Array<{ id: ThumbstickMode; label: string; hint: string }> = [
+  { id: 'fixed', label: 'Tap-Anchor (Stationary)', hint: 'Locks at tap point' },
   { id: 'dynamic', label: 'Dynamic Follow', hint: 'Glides with thumb' },
-  { id: 'fixed', label: 'Fixed Anchor', hint: 'Locks at touch point' },
+];
+
+const VHS_FX_OPTIONS: Array<{ id: VhsFxMode; label: string; hint: string }> = [
+  { id: 'full', label: 'Full', hint: 'Scanlines, RGB split & bursts' },
+  { id: 'reduced', label: 'Reduced', hint: 'Subtle scanlines only' },
+  { id: 'off', label: 'Off', hint: 'Clean display, no VHS FX' },
 ];
 
 function readStoredThumbstickMode(): ThumbstickMode {
   try {
     const raw = window.localStorage.getItem(THUMBSTICK_MODE_KEY);
-    return raw === 'fixed' ? 'fixed' : 'dynamic';
+    return raw === 'dynamic' ? 'dynamic' : 'fixed';
   } catch {
-    return 'dynamic';
+    return 'fixed';
   }
 }
 
@@ -45,7 +52,7 @@ export interface SettingsPanelProps {
  * UNIFIED OPTIONS & SETTINGS PANEL
  * Shared between Sanctuary Options (`Camp25DView`) and In-Run Pause (`PauseModal`):
  * - Master, Music, and SFX volume sliders
- * - Combat feedback toggles (Floating Damage Numbers, Camera Shake)
+ * - Display / Broadcast FX (VHS Broadcast FX 3-way selector, Floating Damage Numbers, Camera Shake)
  * - Unified Thumbstick Size (Standard / Large / Extra Large), Mode, Fine Scale & Live Preview
  * - Optional 2-tap Level-1 Progress Reset
  */
@@ -57,8 +64,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   footer,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
-  const [thumbstickMode, setThumbstickMode] = useState<ThumbstickMode>(() =>
-    readStoredThumbstickMode(),
+  const [localThumbstickMode, setLocalThumbstickMode] = useState<ThumbstickMode>(
+    () => profile.thumbstickMode ?? readStoredThumbstickMode(),
   );
 
   const masterVolume = profile.masterVolume ?? 0.85;
@@ -66,19 +73,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const sfxVolume = profile.sfxVolume ?? 0.65;
   const thumbstickSize: ThumbstickSize = profile.thumbstickSize ?? 'large';
   const thumbstickScale = profile.thumbstickScale ?? 1.0;
+  const thumbstickMode: ThumbstickMode = profile.thumbstickMode ?? localThumbstickMode;
+  const vhsFxMode: VhsFxMode = profile.vhsFxMode ?? 'full';
 
   const resolvedMetrics = getResolvedThumbstickMetrics(thumbstickSize, thumbstickScale);
   const scalePct = Math.round(resolvedMetrics.scale * 100);
   const activeModeMeta =
     THUMBSTICK_MODE_OPTIONS.find((m) => m.id === thumbstickMode) ?? THUMBSTICK_MODE_OPTIONS[0];
+  const activeVhsMeta =
+    VHS_FX_OPTIONS.find((m) => m.id === vhsFxMode) ?? VHS_FX_OPTIONS[0];
 
   const handleThumbstickModeChange = (nextMode: ThumbstickMode) => {
-    setThumbstickMode(nextMode);
+    setLocalThumbstickMode(nextMode);
     try {
       window.localStorage.setItem(THUMBSTICK_MODE_KEY, nextMode);
     } catch {
       // Ignore storage quota / private-browsing errors
     }
+    onChangeSettings({ thumbstickMode: nextMode });
   };
 
   return (
@@ -141,8 +153,34 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </label>
       </div>
 
-      {/* COMBAT FEEDBACK TOGGLES */}
-      <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
+      {/* DISPLAY / BROADCAST & COMBAT FEEDBACK */}
+      <div className="space-y-2.5 border-t border-white/[0.06] pt-2.5">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[#D6CEEA]">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <Tv className="h-3.5 w-3.5 text-[#C084FC]" /> VHS Broadcast FX
+            </span>
+            <span className="text-[11px] text-[#B4A2CE]">{activeVhsMeta.hint}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {VHS_FX_OPTIONS.map((opt) => {
+              const active = vhsFxMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeSettings({ vhsFxMode: opt.id })}
+                  className={`min-h-[38px] px-2 text-[11px] font-bold cursor-pointer ${
+                    active ? 'stone-button-primary text-white' : 'stone-button text-[#D6CEEA]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="flex items-center justify-between">
           <span className="text-[#D6CEEA]">Floating Damage Numbers</span>
           <button

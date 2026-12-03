@@ -12,9 +12,12 @@ import {
   RolledSynergyCard,
   RunState,
   StarterRuneType,
+  VhsFxMode,
   overallXpForLevel,
 } from './data/types';
 import { TRACK_CATALOG } from './data/tracks';
+import { getEpisodeByTrackId } from './data/episodes';
+import { getDefaultUnlockedSkinIds } from './data/skins';
 import {
   getBackpackGridSize,
   getNodeUnlockStatus,
@@ -130,6 +133,11 @@ function createDefaultProfile(): PlayerProfile {
     screenShake: true,
     thumbstickSize: 'large',
     thumbstickScale: 1.0,
+    vhsFxMode: 'full',
+    thumbstickMode: 'fixed',
+    equippedHeroSkin: 'hero_default',
+    equippedBotSkin: 'bot_default',
+    unlockedSkins: getDefaultUnlockedSkinIds(),
   };
 }
 
@@ -222,6 +230,11 @@ function loadAndMigrateProfile(): PlayerProfile {
       screenShake: loaded.screenShake ?? fresh.screenShake,
       thumbstickSize: loaded.thumbstickSize ?? fresh.thumbstickSize,
       thumbstickScale: loaded.thumbstickScale ?? fresh.thumbstickScale,
+      vhsFxMode: loaded.vhsFxMode ?? fresh.vhsFxMode,
+      thumbstickMode: loaded.thumbstickMode ?? fresh.thumbstickMode,
+      equippedHeroSkin: loaded.equippedHeroSkin ?? fresh.equippedHeroSkin,
+      equippedBotSkin: loaded.equippedBotSkin ?? fresh.equippedBotSkin,
+      unlockedSkins: loaded.unlockedSkins ?? fresh.unlockedSkins,
     };
     Services.save.save(resetProfile);
     return resetProfile;
@@ -245,6 +258,11 @@ function loadAndMigrateProfile(): PlayerProfile {
     totalReforges: loaded.totalReforges ?? 0,
     thumbstickSize: loaded.thumbstickSize ?? 'large',
     thumbstickScale: loaded.thumbstickScale ?? 1.0,
+    vhsFxMode: loaded.vhsFxMode ?? 'full',
+    thumbstickMode: loaded.thumbstickMode ?? 'fixed',
+    equippedHeroSkin: loaded.equippedHeroSkin ?? 'hero_default',
+    equippedBotSkin: loaded.equippedBotSkin ?? 'bot_default',
+    unlockedSkins: loaded.unlockedSkins ?? getDefaultUnlockedSkinIds(),
   };
   let needsSave = false;
 
@@ -377,6 +395,12 @@ export default function App() {
     overallXpToNext: number;
   } | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [tapeSlamOverlay, setTapeSlamOverlay] = useState<{
+    tapeCode: string;
+    channelLabel: string;
+    title: string;
+    accentHex: string;
+  } | null>(null);
 
   const arenaCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const arenaStickRef = useRef<TouchStickController>(new TouchStickController());
@@ -384,6 +408,7 @@ export default function App() {
   const arenaStickKnobRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<AudioConductor | null>(null);
   const simRef = useRef<GameSimulation | null>(null);
+  const tapeSlamTimerRef = useRef<number | null>(null);
   const runStateRef = useRef<RunState>('Hub');
   const profileRef = useRef<PlayerProfile>(profile);
   const runGridRef = useRef<BackpackItemInstance[]>(runGrid);
@@ -439,18 +464,42 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    arenaStickRef.current.setConfig(profile.thumbstickSize, profile.thumbstickScale);
-  }, [profile.thumbstickSize, profile.thumbstickScale]);
+    arenaStickRef.current.setConfig(
+      profile.thumbstickSize,
+      profile.thumbstickScale,
+      profile.thumbstickMode ?? 'fixed',
+    );
+  }, [profile.thumbstickSize, profile.thumbstickScale, profile.thumbstickMode]);
+
+  useEffect(() => {
+    const simWithVhs = simRef.current as
+      | (GameSimulation & { setVhsFxMode?: (mode: VhsFxMode) => void })
+      | null;
+    simWithVhs?.setVhsFxMode?.(profile.vhsFxMode ?? 'full');
+  }, [profile.vhsFxMode]);
 
   useEffect(() => {
     if (runState !== 'Hub') {
       arenaStickRef.current.bindElements(arenaStickBaseRef.current, arenaStickKnobRef.current);
-      arenaStickRef.current.setConfig(profileRef.current.thumbstickSize, profileRef.current.thumbstickScale);
+      arenaStickRef.current.setConfig(
+        profileRef.current.thumbstickSize,
+        profileRef.current.thumbstickScale,
+        profileRef.current.thumbstickMode ?? 'fixed',
+      );
     } else {
       arenaStickRef.current.reset(true);
       arenaStickRef.current.bindElements(null, null);
     }
   }, [runState]);
+
+  useEffect(() => {
+    return () => {
+      if (tapeSlamTimerRef.current !== null) {
+        window.clearTimeout(tapeSlamTimerRef.current);
+        tapeSlamTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const selectedTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
   const gridDim = useMemo(
@@ -499,6 +548,8 @@ export default function App() {
       screenShake: cur.screenShake,
       thumbstickSize: cur.thumbstickSize,
       thumbstickScale: cur.thumbstickScale,
+      vhsFxMode: cur.vhsFxMode ?? 'full',
+      thumbstickMode: cur.thumbstickMode ?? 'fixed',
     };
     updateProfile(reset);
     audioRef.current?.playSfx('click');
@@ -854,6 +905,8 @@ export default function App() {
       },
     });
     simRef.current = sim;
+    const simWithVhs = sim as GameSimulation & { setVhsFxMode?: (mode: VhsFxMode) => void };
+    simWithVhs.setVhsFxMode?.(profileRef.current.vhsFxMode ?? 'full');
 
     return () => {
       flushPendingCombatStats(true);
@@ -1062,9 +1115,34 @@ export default function App() {
     setRunGrid(clonedGrid);
     setRunTray([]);
     const snap = computeBackpackSnapshot(clonedGrid);
+    const simWithVhs = simRef.current as
+      | (GameSimulation & { setVhsFxMode?: (mode: VhsFxMode) => void })
+      | null;
+    simWithVhs?.setVhsFxMode?.(launchProfile.vhsFxMode ?? 'full');
     simRef.current?.startRun(launchTrack, launchProfile, snap, starter, clonedGrid.length);
     setHud(simRef.current?.getHudSnapshot() ?? null);
     setRunState('Running');
+
+    // Non-blocking 420ms Cursed VHS Tape-Slam transition (skipped if VHS FX is Off)
+    if (tapeSlamTimerRef.current !== null) {
+      window.clearTimeout(tapeSlamTimerRef.current);
+      tapeSlamTimerRef.current = null;
+    }
+    if ((launchProfile.vhsFxMode ?? 'full') !== 'off') {
+      const episode = getEpisodeByTrackId(launchTrack.trackId);
+      setTapeSlamOverlay({
+        tapeCode: launchTrack.tapeCode ?? episode.tapeCode,
+        channelLabel: launchTrack.channelLabel ?? episode.channelLabel,
+        title: launchTrack.displayName.toUpperCase(),
+        accentHex: episode.vhsProfile.cassetteAccent,
+      });
+      tapeSlamTimerRef.current = window.setTimeout(() => {
+        tapeSlamTimerRef.current = null;
+        setTapeSlamOverlay(null);
+      }, 420);
+    } else {
+      setTapeSlamOverlay(null);
+    }
   };
 
   const handleOpenTotalsMidRun = () => {
@@ -1239,6 +1317,11 @@ export default function App() {
       arenaCanvasRef.current.width = 0;
       arenaCanvasRef.current.height = 0;
     }
+    if (tapeSlamTimerRef.current !== null) {
+      window.clearTimeout(tapeSlamTimerRef.current);
+      tapeSlamTimerRef.current = null;
+    }
+    setTapeSlamOverlay(null);
     keysRef.current.clear();
     arenaStickRef.current.reset(true);
     setRunState('Hub');
@@ -1336,6 +1419,7 @@ export default function App() {
               <GameHud
                 hud={hud}
                 track={selectedTrack}
+                vhsFxMode={profile.vhsFxMode ?? 'full'}
                 onTriggerBoost={() => simRef.current?.triggerActiveBoost()}
                 onOpenBackpack={() => {
                   audioRef.current?.pauseTrack();
@@ -1349,6 +1433,30 @@ export default function App() {
                   setRunState('Paused');
                 }}
               />
+            )}
+
+            {/* NON-BLOCKING 420ms CURSED VHS TAPE-INSERTION OVERLAY */}
+            {tapeSlamOverlay && (
+              <div
+                aria-hidden="true"
+                className="vhs-tracking-overlay pointer-events-none fixed inset-0 z-40 flex flex-col items-center justify-center px-4"
+              >
+                <div
+                  className="vhs-osd-font flex w-full max-w-sm flex-col gap-1.5 rounded-xl bg-[#07050D]/90 px-4 py-3 text-left shadow-[0_0_40px_rgba(0,0,0,0.92)]"
+                  style={{
+                    borderLeft: `4px solid ${tapeSlamOverlay.accentHex}`,
+                    boxShadow: `0 0 30px ${tapeSlamOverlay.accentHex}38, inset 0 1px 0 rgba(255,255,255,0.12)`,
+                  }}
+                >
+                  <div className="flex items-center justify-between font-mono-num text-[10px] font-extrabold tracking-[0.18em] text-[#4ADE80]">
+                    <span>PLAY ▶ // {tapeSlamOverlay.channelLabel}</span>
+                    <span style={{ color: tapeSlamOverlay.accentHex }}>LOCKING SIGNAL</span>
+                  </div>
+                  <div className="font-mono-num text-xs font-extrabold tracking-wider text-white sm:text-sm">
+                    TRACKING ▓▓▓▓ // INSERTING {tapeSlamOverlay.tapeCode}: {tapeSlamOverlay.title}
+                  </div>
+                </div>
+              </div>
             )}
 
           {runState === 'StarterSelect' && (

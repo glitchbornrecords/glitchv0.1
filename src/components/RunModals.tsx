@@ -469,8 +469,8 @@ export const PauseModal: React.FC<{
         title={view === 'menu' ? 'Run Paused' : 'Options'}
         subtitle={
           view === 'menu'
-            ? 'Combat frozen · Audio paused'
-            : 'Audio mix, combat feedback & camera shake'
+            ? 'PAUSE ❚❚ // Combat frozen · Audio paused'
+            : 'Audio mix, VHS broadcast FX & thumbstick controls'
         }
         shapeVariant="crest"
         onClose={onResume}
@@ -695,18 +695,37 @@ export const RunEndModal: React.FC<{
         ? '#FDBA74'
         : '#E9D5FF';
   const showShards = typeof salvageShards === 'number';
+  const vhsBroadcastStamp = extracted
+    ? 'PLAYBACK COMPLETE // TAPE EXTRACTED'
+    : 'NO SIGNAL // TAPE EJECTED';
+  const vhsTrackLine = `${track.channelLabel ?? 'CH-01'} • ${track.tapeCode ?? track.archiveCode} · ${track.displayName}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/94 p-2 sm:p-4">
       <GothicFiligreeFrame
         title={frameTitle}
-        subtitle={`${track.archiveCode} · ${track.displayName}`}
+        subtitle={vhsTrackLine}
         accentHex={frameAccent}
         shapeVariant={extracted ? 'portal' : 'crest'}
         maxWidthClass="max-w-2xl"
       >
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="verdict-plaque flex flex-col items-center justify-center gap-1.5 px-4 py-3 text-center">
+            <div
+              className={`vhs-osd-font inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[9.5px] font-bold ${
+                extracted
+                  ? 'border-[#C084FC]/30 bg-[#140E24]/85 text-[#D8B4FE]'
+                  : 'border-[#E11D48]/35 bg-[#1B0912]/85 text-[#FDA4AF]'
+              }`}
+            >
+              <span
+                className={`inline-block h-1.5 w-1.5 rounded-full ${
+                  extracted ? 'bg-[#4ADE80]' : 'bg-[#E11D48]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{vhsBroadcastStamp}</span>
+            </div>
             <div className="flex items-center justify-center gap-2">
               {extracted ? (
                 <Sparkles

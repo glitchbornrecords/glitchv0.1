@@ -30,6 +30,7 @@ import {
   RiverZoneSpec,
   isPointInsidePolygon,
 } from '../data/levelLayouts';
+import { getVhsProfileForTrack } from '../data/episodes';
 import { extractKeyedSpriteCell } from './SpriteKeyer';
 import freshSurfacesV5Url from '../assets/images/fresh_sanctuary_surfaces_v5_1796270057268.jpg';
 import freshMasonryDecalsV5Url from '../assets/images/fresh_sanctuary_masonry_decals_v5_1796270058316.jpg';
@@ -1911,6 +1912,37 @@ export function drawPaintedArenaDynamicOverlay(
       ctx.stroke();
     }
   }
+
+  // Whisper-subtle per-tape analog color grade / atmosphere (preserves crisp hand-inked Grim Ink-Comic linework)
+  const vhsProfile = getVhsProfileForTrack(layout.trackId);
+  const viewW = ctx.canvas.width;
+  const viewH = ctx.canvas.height;
+  if (viewW > 0 && viewH > 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = vhsProfile.tintOverlay;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Subtle analog cassette-accent atmosphere pulse near the arena horizon
+    ctx.globalCompositeOperation = 'screen';
+    const accentGlowKey = `vhs_tape_grade_${layout.trackId}`;
+    drawCachedGlow(
+      ctx,
+      accentGlowKey,
+      [
+        [0, `${vhsProfile.cassetteAccent}36`],
+        [0.55, `${vhsProfile.rgbSplitSecondary}14`],
+        [1, 'rgba(0, 0, 0, 0)'],
+      ],
+      viewW * 0.5,
+      viewH * 0.14,
+      viewW * 0.62,
+      viewH * 0.34,
+      0.16 + beatWave * 0.04,
+    );
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 

@@ -9,6 +9,7 @@ import {
   overallXpForLevel,
 } from '../data/types';
 import { TRACK_CATALOG } from '../data/tracks';
+import { getEpisodeByTrackId } from '../data/episodes';
 import {
   SKILL_TREE_NODES,
   getBackpackGridSize,
@@ -293,7 +294,11 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
 
   useEffect(() => {
     campStickRef.current.bindElements(campStickBaseRef.current, campStickKnobRef.current);
-    campStickRef.current.setConfig(profile.thumbstickSize, profile.thumbstickScale);
+    campStickRef.current.setConfig(
+      profile.thumbstickSize,
+      profile.thumbstickScale,
+      profile.thumbstickMode ?? 'fixed',
+    );
     return () => {
       campStickRef.current.reset(true);
       campStickRef.current.bindElements(null, null);
@@ -301,8 +306,12 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   }, []);
 
   useEffect(() => {
-    campStickRef.current.setConfig(profile.thumbstickSize, profile.thumbstickScale);
-  }, [profile.thumbstickSize, profile.thumbstickScale]);
+    campStickRef.current.setConfig(
+      profile.thumbstickSize,
+      profile.thumbstickScale,
+      profile.thumbstickMode ?? 'fixed',
+    );
+  }, [profile.thumbstickSize, profile.thumbstickScale, profile.thumbstickMode]);
 
   useEffect(() => {
     if (openSheetTab || activeDialogue || showSettings) {
@@ -329,6 +338,9 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   const stationBadgesRef = useRef<Partial<Record<CrawlerSheetTab, number>>>({});
 
   const activeTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const activeEpisode = getEpisodeByTrackId(activeTrack.trackId);
+  const activeTapeCode = activeTrack.tapeCode ?? activeEpisode.tapeCode;
+  const vhsFxMode = profile.vhsFxMode ?? 'full';
   const shards = profile.salvageShards ?? 0;
   const xpToNext = overallXpForLevel(profile.overallLevel);
   const overallXpPct = Math.max(0, Math.min(100, (profile.overallXp / Math.max(1, xpToNext)) * 100));
@@ -1389,37 +1401,46 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           </div>
         </button>
 
-        {/* Right: Sculpted Runic Medallions for Crew Dialogue, Bounties & Camp Options */}
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => openNpcDialogue('lager_bot')}
-            aria-label="Talk to Camp Crew"
-            className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
-          >
-            <GothicEmblem kind="crew" size={22} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpenSheetTab('bounties')}
-            aria-label="Sanctuary Bounties"
-            className="gothic-medallion-btn relative flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
-          >
-            <GothicEmblem kind="bounty" size={22} />
-            {unclaimedBounties > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4ADE80] px-1 font-mono-num text-[9px] font-extrabold text-[#050408] shadow-[0_0_8px_rgba(74,222,128,0.65)]">
-                {unclaimedBounties}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSettings(true)}
-            aria-label="Sanctuary Options"
-            className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
-          >
-            <GothicEmblem kind="options" size={22} />
-          </button>
+        {/* Right: Sculpted Runic Medallions for Crew Dialogue, Bounties & Camp Options + VHS Deck Stamp */}
+        <div className="pointer-events-none flex shrink-0 flex-col items-end gap-1">
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => openNpcDialogue('lager_bot')}
+              aria-label="Talk to Camp Crew"
+              className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
+            >
+              <GothicEmblem kind="crew" size={22} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpenSheetTab('bounties')}
+              aria-label="Sanctuary Bounties"
+              className="gothic-medallion-btn relative flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
+            >
+              <GothicEmblem kind="bounty" size={22} />
+              {unclaimedBounties > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4ADE80] px-1 font-mono-num text-[9px] font-extrabold text-[#050408] shadow-[0_0_8px_rgba(74,222,128,0.65)]">
+                  {unclaimedBounties}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              aria-label="Sanctuary Options"
+              className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
+            >
+              <GothicEmblem kind="options" size={22} />
+            </button>
+          </div>
+
+          {vhsFxMode !== 'off' && (
+            <div className="vhs-osd-font flex items-center gap-1.5 rounded-md bg-[#090712]/78 px-2 py-0.5 font-mono-num text-[9px] font-bold tracking-[0.14em] text-[#D8B4FE]/90 shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80] shadow-[0_0_6px_#4ADE80]" />
+              <span>CH-00 // SANCTUARY DECK</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1555,13 +1576,21 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           <button
             type="button"
             onClick={onLaunchRun}
-            className="stone-button-acid flex min-h-[46px] w-full items-center justify-center gap-2 px-4 font-display text-xs font-extrabold tracking-wider text-white cursor-pointer"
+            className="stone-button-acid flex min-h-[46px] w-full items-center justify-center gap-2 px-3.5 font-display text-xs font-extrabold tracking-wider text-white cursor-pointer"
           >
             <GothicEmblem kind="portal" size={22} active />
-            <span className="truncate">
-              Drop Into Crypt · {activeTrack.displayName}
-              {effectiveRiskTier > 0 ? ` · Risk ${effectiveRiskTier}` : ''}
-              {activeContractCount > 0 ? ` · ${activeContractCount} Seal${activeContractCount > 1 ? 's' : ''}` : ''}
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <span
+                className="vhs-osd-font shrink-0 rounded bg-[#07050D]/75 px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold tracking-wider"
+                style={{ color: activeEpisode.vhsProfile.cassetteAccent }}
+              >
+                {activeTapeCode}
+              </span>
+              <span className="truncate">
+                {activeTrack.displayName.toUpperCase()}
+                {effectiveRiskTier > 0 ? ` · Risk ${effectiveRiskTier}` : ''}
+                {activeContractCount > 0 ? ` · ${activeContractCount} Seal${activeContractCount > 1 ? 's' : ''}` : ''}
+              </span>
             </span>
           </button>
         </div>
@@ -1593,7 +1622,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/88 p-3">
           <GothicFiligreeFrame
             title="Sanctuary Options"
-            subtitle="Audio mix, thumbstick feel & playthrough controls"
+            subtitle="Audio mix, VHS broadcast FX, thumbstick feel & reset"
             shapeVariant="crest"
             onClose={() => setShowSettings(false)}
             closeLabel="Done"
@@ -1601,7 +1630,14 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           >
             <SettingsPanel
               profile={profile}
-              onChangeSettings={(patch) => onUpdateProfile({ ...profile, ...patch })}
+              onChangeSettings={(patch) =>
+                onUpdateProfile({
+                  ...profile,
+                  ...patch,
+                  thumbstickMode: patch.thumbstickMode ?? profile.thumbstickMode ?? 'fixed',
+                  vhsFxMode: patch.vhsFxMode ?? profile.vhsFxMode ?? 'full',
+                })
+              }
               onResetProfile={onResetProfile}
               onAfterReset={() => setShowSettings(false)}
             />

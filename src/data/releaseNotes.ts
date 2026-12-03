@@ -7,18 +7,30 @@ export interface ReleaseNoteEntry {
 }
 
 export const CURRENT_BUILD = {
-  version: '0.9.8',
+  version: '0.10.0',
   channel: 'Playtest',
   statusText: 'Up to date',
-  headline: 'Creative Baked-In Arenas, 6 Boss Decks, Strict MP & Brand Overhaul',
+  headline: 'Cursed VHS Broadcast, 36-Chunk Arenas & Stationary Tap-Anchor Controls',
 };
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '0.10.0',
+    date: 'Dec 2026',
+    title: 'Cursed VHS Broadcast, 36-Chunk Arenas & Stationary Tap-Anchor Controls',
+    status: 'Current Build',
+    highlights: [
+      'Introduced the Cursed VHS Broadcast presentation layer with per-tape chromatic profiles (TAPE 01 // CH-01 Feed King, TAPE 02 // CH-02 Fateful, plus encrypted TAPE 03 // CH-03 teaser), live beat-synced Boost Beat-Ring pulse, tracking burst telemetry, and configurable Full / Reduced / Off VHS FX modes.',
+      'Upgraded arenas to modular 36-chunk streaming layouts and added the plug-and-play Episode Tape Manifest (5-plate pipeline spec) for dropping future genres directly into the VHS broadcast rack.',
+      'Added Stationary Tap-Anchor (Fixed) and Dynamic thumbstick steering modes in Settings for crisp, drift-free mobile and touch navigation.',
+      'Launched the Hero & Lilbot Cosmetic Skin Registry with playtest-unlocked irreverent skins (Diaper Menace, Tropical Castaway, Chaos Experiment) alongside Canon and unlockable variants.',
+    ],
+  },
+  {
     version: '0.9.8',
     date: 'Dec 2026',
     title: 'Creative Baked-In Arenas, 6 Boss Decks, Strict MP & Brand Overhaul',
-    status: 'Current Build',
+    status: 'Previous Build',
     highlights: [
       'Rebuilt both static painted arenas with baked-in architectural obstacles & continuous kiting loops: Feed King (Sunken Ossuary & Black-Water Causeway with two choke-bridges) and Fateful (Fractured Midnight Trauma Ward with central Nurses Station, MRI hazard crater, open SW breach loop, playable east stretcher choke, and rebuilt gothic EXIT double doors), paired with closer hero-centered camera zoom and tangent-slide obstacle steering.',
       'Implemented strict Magic MP economy (pause-when-dry per spell, Phantom Orbit recast floor & sustained regen drain, tightened Mana Orb drops), fixed Ember Hex delayed explosion overlap, unblocked all 42 Active Boost synergy cards, enabled true rarity scaling, and gave all 6 bosses distinct beat-coupled signature attack decks + On-Beat Active Boost bonuses.',
