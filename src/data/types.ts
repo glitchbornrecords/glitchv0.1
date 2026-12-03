@@ -282,6 +282,13 @@ export interface SongSectionDef {
   surgePackSize?: number;
 }
 
+export interface TrackDspLinks {
+  youtubeMusicUrl?: string;
+  youtubeVideoUrl?: string;
+  spotifyUrl?: string;
+  appleMusicUrl?: string;
+}
+
 export interface TrackLevelDef {
   trackId: string;
   index: number;
@@ -294,6 +301,7 @@ export interface TrackLevelDef {
   toneMode: 'SatireTechOccult' | 'SolemnHaunting';
   audioUrl: string;
   cutsceneUrl: string;
+  dspLinks?: TrackDspLinks;
   durationSec: number;
   bpm: number;
   sections: SongSectionDef[];
@@ -494,6 +502,22 @@ export interface PlayerProfile {
   unlockedSkins?: string[];
   tutorialPhase?: TutorialPhase;
   unlockedSanctuaryFeatures?: SanctuaryFeatureKey[];
+  ownedSkus?: string[];
+  claimedQuestIds?: string[];
+  questStats?: Record<string, number>;
+  seasonModeEnabled?: boolean;
+  seasonLeaderboard?: Array<{
+    id: string;
+    dateIso: string;
+    trackId: string;
+    score: number;
+    kills: number;
+    loopNumber: number;
+    riskTier: number;
+    extracted: boolean;
+  }>;
+  rewardedAdsWatchedToday?: number;
+  rewardedAdsDateUtc?: string;
 }
 
 export interface HudSnapshot {

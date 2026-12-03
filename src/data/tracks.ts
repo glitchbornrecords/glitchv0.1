@@ -13,6 +13,13 @@ export const TRACK_CATALOG: TrackLevelDef[] = [
     toneMode: 'SatireTechOccult',
     audioUrl: '/assets/aistudio/feed_king__1__40152bca.mp3',
     cutsceneUrl: '/assets/aistudio/Gemini_Generated_Image_n64o35n64o35n64o_ab2c1941.png',
+    // Paste official streaming links below (e.g. YouTube Music track URL for Feed King)
+    dspLinks: {
+      youtubeMusicUrl: '', // Paste official YouTube Music URL for Feed King here
+      youtubeVideoUrl: '',
+      spotifyUrl: '',
+      appleMusicUrl: '',
+    },
     durationSec: 98,
     bpm: 140,
     sections: [
@@ -226,6 +233,13 @@ export const TRACK_CATALOG: TrackLevelDef[] = [
     toneMode: 'SolemnHaunting',
     audioUrl: '/assets/aistudio/fateful__1__c70f58a9.mp3',
     cutsceneUrl: '/assets/aistudio/Gemini_Generated_Image_4ztcwu4ztcwu4ztc_e416d5ac.jpg',
+    // Paste official streaming links below (e.g. YouTube Music track URL for Fateful)
+    dspLinks: {
+      youtubeMusicUrl: '', // Paste official YouTube Music URL for Fateful here
+      youtubeVideoUrl: '',
+      spotifyUrl: '',
+      appleMusicUrl: '',
+    },
     durationSec: 212,
     bpm: 108,
     sections: [

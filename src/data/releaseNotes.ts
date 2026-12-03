@@ -7,18 +7,30 @@ export interface ReleaseNoteEntry {
 }
 
 export const CURRENT_BUILD = {
-  version: '0.10.0',
+  version: '0.11.0',
   channel: 'Playtest',
   statusText: 'Up to date',
-  headline: 'Cursed VHS Broadcast, 36-Chunk Arenas & Stationary Tap-Anchor Controls',
+  headline: 'Launch Infrastructure, Storefront, Cross-Tape Quests & Season 01 (Open Playtest)',
 };
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '0.11.0',
+    date: 'Dec 2026',
+    title: 'Launch Infrastructure, Storefront, Cross-Tape Quests & Season 01 (Open Playtest)',
+    status: 'Current Build',
+    highlights: [
+      'Added the Master Playtest vs. Production feature switch (RELEASE_FLAGS) keeping all features open during playtest while wiring clean production paywall, rewarded-ad, cloud-save, and DSP link toggles.',
+      'Introduced the Fair F2P Storefront catalog (Supporter Broadcast Pass + 3 cosmetic skin packs with zero pay-to-win stats) and daily-capped Rewarded Ad placement definitions.',
+      'Launched 4 Connected Cross-Tape Quests spanning CH-01 Feed King and CH-02 Fateful (Signal Cross-Bleed, Causeway to Trauma Ward, The Diaper Manifesto, Encore Frequency) with SP, Shard, and Skin rewards.',
+      'Added Season 01: Dead Air fresh-character competition rules, seasonal score milestones, deterministic run scoring, and per-track official DSP/YouTube Music link slots.',
+    ],
+  },
+  {
     version: '0.10.0',
     date: 'Dec 2026',
     title: 'Cursed VHS Broadcast, 36-Chunk Arenas & Stationary Tap-Anchor Controls',
-    status: 'Current Build',
+    status: 'Previous Build',
     highlights: [
       'Added the Feed King Training Broadcast cold-open and Lilbot Wake-Up progressive Sanctuary unlock tutorial ("Oh, hey dipshit, you\'re finally awake.") with live movement, MP economy, On-Beat Boost, and extraction guidance.',
       'Introduced the Cursed VHS Broadcast presentation layer with per-tape chromatic profiles (TAPE 01 // CH-01 Feed King, TAPE 02 // CH-02 Fateful, plus encrypted TAPE 03 // CH-03 teaser), live beat-synced Boost Beat-Ring pulse, tracking burst telemetry, and configurable Full / Reduced / Off VHS FX modes.',

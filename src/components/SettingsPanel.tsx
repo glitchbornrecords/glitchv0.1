@@ -1,10 +1,23 @@
 import React, { useState } from 'react';
-import { Bot, RotateCcw, SlidersHorizontal, Tv, Volume2 } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Copy,
+  Download,
+  RotateCcw,
+  SlidersHorizontal,
+  Terminal,
+  Tv,
+  Upload,
+  Volume2,
+} from 'lucide-react';
+import { RELEASE_FLAGS } from '../config/releaseFlags';
 import {
   PlayerProfile,
   ThumbstickSize,
   getResolvedThumbstickMetrics,
 } from '../data/types';
+import { Services } from '../services/ServiceProviders';
 
 export type ThumbstickMode = 'fixed' | 'dynamic';
 export type VhsFxMode = 'full' | 'reduced' | 'off';
@@ -70,6 +83,95 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [localThumbstickMode, setLocalThumbstickMode] = useState<ThumbstickMode>(
     () => profile.thumbstickMode ?? readStoredThumbstickMode(),
   );
+  const [diagCopied, setDiagCopied] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null,
+  );
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [importJsonText, setImportJsonText] = useState('');
+
+  const handleCopyDiagnosticLog = async () => {
+    const report = Services.telemetry.getDiagnosticReport();
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(report);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = report;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setDiagCopied(true);
+      window.setTimeout(() => setDiagCopied(false), 2200);
+    } catch {
+      setSaveFeedback({ kind: 'err', text: 'Clipboard unavailable in this browser context.' });
+    }
+  };
+
+  const handleExportSave = async () => {
+    const raw = Services.save.exportSaveJson?.();
+    if (!raw) {
+      setSaveFeedback({ kind: 'err', text: 'No local save found to export yet.' });
+      return;
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(raw);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    try {
+      const blob = new Blob([raw], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `glitchborn_save_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setSaveFeedback({
+        kind: 'ok',
+        text: copied
+          ? 'Save JSON copied to clipboard & downloaded!'
+          : 'Save JSON downloaded!',
+      });
+    } catch {
+      setSaveFeedback(
+        copied
+          ? { kind: 'ok', text: 'Save JSON copied to clipboard!' }
+          : { kind: 'err', text: 'Unable to export save in this environment.' },
+      );
+    }
+  };
+
+  const handleImportSave = () => {
+    const trimmed = importJsonText.trim();
+    if (!trimmed) {
+      setSaveFeedback({ kind: 'err', text: 'Paste a valid save JSON backup first.' });
+      return;
+    }
+    const result = Services.save.importSaveJson?.(trimmed);
+    if (!result) {
+      setSaveFeedback({ kind: 'err', text: 'Save import is unavailable.' });
+      return;
+    }
+    if (!result.ok) {
+      setSaveFeedback({ kind: 'err', text: result.error });
+      return;
+    }
+    onChangeSettings(result.profile);
+    setImportJsonText('');
+    setShowImportBox(false);
+    setSaveFeedback({ kind: 'ok', text: 'Save backup imported & verified!' });
+  };
 
   const masterVolume = profile.masterVolume ?? 0.85;
   const musicVolume = profile.musicVolume ?? 0.78;
@@ -344,6 +446,111 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           )}
         </div>
       )}
+
+      {/* PLAYTEST DIAGNOSTICS & SAVE TOOLS */}
+      <div className="space-y-2 border-t border-white/[0.06] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="flex items-center gap-1.5 font-semibold text-[#D6CEEA]">
+            <Terminal className="h-3.5 w-3.5 text-[#C084FC]" />
+            Playtest Diagnostics &amp; Save Tools
+          </span>
+          {!RELEASE_FLAGS.PAYWALL_ENFORCEMENT_ENABLED ? (
+            <span className="rounded-full border border-[#4ADE80]/35 bg-[#0F241A]/90 px-2 py-0.5 font-mono-num text-[9px] font-extrabold tracking-wide text-[#4ADE80]">
+              OPEN PLAYTEST MODE — ALL PAYWALLS UNLOCKED
+            </span>
+          ) : (
+            <span className="rounded-full border border-[#C084FC]/35 bg-[#191128]/90 px-2 py-0.5 font-mono-num text-[9px] font-extrabold tracking-wide text-[#D8B4FE]">
+              LIVE RELEASE MODE
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopyDiagnosticLog}
+            className="stone-button flex min-h-[38px] items-center justify-center gap-1 px-2 text-[10px] font-bold text-[#E9D5FF] cursor-pointer"
+          >
+            {diagCopied ? (
+              <>
+                <Check className="h-3.5 w-3.5 shrink-0 text-[#4ADE80]" />
+                <span className="text-[#4ADE80]">Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5 shrink-0 text-[#C084FC]" />
+                <span className="truncate">Copy Diagnostic Log</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportSave}
+            className="stone-button flex min-h-[38px] items-center justify-center gap-1 px-2 text-[10px] font-bold text-[#FDE68A] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+            <span className="truncate">Export Save</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowImportBox((prev) => !prev);
+              setSaveFeedback(null);
+            }}
+            className={`flex min-h-[38px] items-center justify-center gap-1 px-2 text-[10px] font-bold cursor-pointer ${
+              showImportBox ? 'stone-button-primary text-white' : 'stone-button text-[#38BDF8]'
+            }`}
+          >
+            <Upload className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Import Save</span>
+          </button>
+        </div>
+
+        {showImportBox && (
+          <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#090712]/90 p-2">
+            <textarea
+              value={importJsonText}
+              onChange={(e) => setImportJsonText(e.target.value)}
+              rows={3}
+              placeholder="Paste exported GlitchBorn save JSON here..."
+              className="w-full resize-none rounded-lg border border-white/10 bg-[#05040A] p-2 font-mono-num text-[10px] text-[#F3EFFF] placeholder-[#6F668A] focus:border-[#A855F7] focus:outline-none"
+            />
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowImportBox(false);
+                  setImportJsonText('');
+                }}
+                className="stone-button min-h-[32px] px-2.5 text-[10px] font-bold text-[#B8AED6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleImportSave}
+                className="stone-button-acid min-h-[32px] px-3 text-[10px] font-extrabold text-white cursor-pointer"
+              >
+                Apply Import
+              </button>
+            </div>
+          </div>
+        )}
+
+        {saveFeedback && (
+          <div
+            className={`rounded-xl px-2.5 py-1.5 font-mono-num text-[10px] font-bold ${
+              saveFeedback.kind === 'ok'
+                ? 'bg-[#0F1F18]/92 text-[#4ADE80]'
+                : 'bg-[#250B14]/92 text-[#FDA4AF]'
+            }`}
+          >
+            {saveFeedback.text}
+          </div>
+        )}
+      </div>
 
       {footer}
     </div>

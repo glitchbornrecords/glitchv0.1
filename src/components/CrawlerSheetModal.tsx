@@ -7,17 +7,33 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Compass,
+  Crown,
+  ExternalLink,
+  Flame,
   Gift,
   Lock,
+  Music2,
   Play,
   RefreshCw,
   ShieldCheck,
+  ShoppingBag,
   Sparkles,
   Trash2,
   Trophy,
   Unlock,
   Zap,
 } from 'lucide-react';
+import { RELEASE_FLAGS } from '../config/releaseFlags';
+import {
+  CONNECTED_QUESTS,
+  ConnectedQuestDef,
+  CURRENT_SEASON,
+  getQuestProgress,
+  isQuestComplete,
+} from '../data/questsAndSeasons';
+import { STORE_CATALOG, StoreSkuDef } from '../data/storeCatalog';
+import { Services } from '../services/ServiceProviders';
 import {
   ActiveBoostKind,
   BackpackItemInstance,
@@ -246,7 +262,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
   onPlayMergeSfx,
 }) => {
   const [activeTab, setActiveTab] = useState<GothicPanelId>(initialTab);
-  const [characterSubTab, setCharacterSubTab] = useState<'stats' | 'wardrobe'>('stats');
+  const [characterSubTab, setCharacterSubTab] = useState<'stats' | 'wardrobe' | 'store'>('stats');
   const [effectsView, setEffectsView] = useState<'boost' | 'ledger'>('boost');
   const [lexiconIdx, setLexiconIdx] = useState<number>(0);
   const [lexiconSubTab, setLexiconSubTab] = useState<'folios' | 'achievements' | 'tactical'>('folios');
@@ -263,9 +279,11 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
     profile.equippedGrid[0]?.instanceId ?? profile.hubStash[0]?.instanceId ?? null,
   );
   const [lockedAffixId, setLockedAffixId] = useState<string | null>(null);
-  const [portalSubTab, setPortalSubTab] = useState<'tracks' | 'contracts'>('tracks');
+  const [portalSubTab, setPortalSubTab] = useState<'tracks' | 'contracts' | 'season'>('tracks');
   const [forgeFeedback, setForgeFeedback] = useState<string | null>(null);
   const [claimBanner, setClaimBanner] = useState<string | null>(null);
+  const [storeFeedback, setStoreFeedback] = useState<string | null>(null);
+  const [purchasingSkuId, setPurchasingSkuId] = useState<string | null>(null);
   const [rotatingBounties, setRotatingBounties] = useState<RotatingBountyInstance[]>(() =>
     loadRotatingBounties(profile),
   );
@@ -368,9 +386,31 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
       ? GLITCH_BOUNTIES
       : GLITCH_BOUNTIES.filter((b) => b.category === bountyCategory);
 
+  const claimedQuests = useMemo(
+    () => new Set(profile.claimedQuestIds ?? []),
+    [profile.claimedQuestIds],
+  );
+  const allSkinsById = useMemo(() => {
+    const map: Record<string, CosmeticSkinDef> = {};
+    for (const s of HERO_SKINS) map[s.id] = s;
+    for (const s of BOT_SKINS) map[s.id] = s;
+    return map;
+  }, []);
+  const ownedSkusSet = useMemo(
+    () => new Set([...(profile.ownedSkus ?? []), ...Services.iap.getOwnedSkus()]),
+    [profile.ownedSkus],
+  );
+  const unclaimedConnectedQuestsCount = useMemo(
+    () =>
+      CONNECTED_QUESTS.filter(
+        (q) => !claimedQuests.has(q.id) && isQuestComplete(profile, q),
+      ).length,
+    [claimedQuests, profile],
+  );
   const unclaimedBountiesCount = countUnclaimedBounties(profile);
   const unclaimedRotatingCount = countUnclaimedRotatingBounties(profile, rotatingBounties);
-  const totalUnclaimedBounties = unclaimedBountiesCount + unclaimedRotatingCount;
+  const totalUnclaimedBounties =
+    unclaimedBountiesCount + unclaimedRotatingCount + unclaimedConnectedQuestsCount;
   const unclaimedBestiaryCount = countUnclaimedBestiary(profile);
   const unclaimedFoeRewardsCount = countUnclaimedFoeRewards(profile);
   const unclaimedAchievementsCount = countUnclaimedAchievements(profile);
@@ -630,6 +670,90 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
     });
     onPlayMergeSfx();
     setClaimBanner(`Claimed Rotating Contract "${bounty.title}" · ${bounty.reward.summary}!`);
+  };
+
+  const handleClaimConnectedQuest = (quest: ConnectedQuestDef) => {
+    const claimed = profile.claimedQuestIds ?? [];
+    if (claimed.includes(quest.id)) return;
+    if (!isQuestComplete(profile, quest)) return;
+    const nextSkins = quest.rewardSkinId
+      ? Array.from(new Set([...(profile.unlockedSkins ?? []), quest.rewardSkinId]))
+      : profile.unlockedSkins;
+    onUpdateProfile({
+      ...profile,
+      claimedQuestIds: [...claimed, quest.id],
+      skillPoints: profile.skillPoints + quest.rewardSp,
+      salvageShards: (profile.salvageShards ?? 0) + quest.rewardShards,
+      ...(nextSkins ? { unlockedSkins: nextSkins } : {}),
+    });
+    onPlayMergeSfx();
+    const skinLabel = quest.rewardSkinId
+      ? ` · Skin: ${allSkinsById[quest.rewardSkinId]?.name ?? quest.rewardSkinId}`
+      : '';
+    setClaimBanner(
+      `Claimed Quest "${quest.title}": +${quest.rewardSp} SP · +${quest.rewardShards} Shards${skinLabel}!`,
+    );
+  };
+
+  const handlePurchaseSku = async (sku: StoreSkuDef) => {
+    if (purchasingSkuId) return;
+    setPurchasingSkuId(sku.skuId);
+    setStoreFeedback(null);
+    try {
+      const result = await Services.iap.purchaseSku(sku.skuId);
+      if (result.ok) {
+        const nextOwnedSkus = Array.from(
+          new Set([...(profile.ownedSkus ?? []), sku.skuId]),
+        );
+        const nextUnlockedSkins = Array.from(
+          new Set([...(profile.unlockedSkins ?? []), ...(sku.grantsSkinIds ?? [])]),
+        );
+        onUpdateProfile({
+          ...profile,
+          ownedSkus: nextOwnedSkus,
+          unlockedSkins: nextUnlockedSkins,
+        });
+        onPlayMergeSfx();
+        setStoreFeedback(`${sku.title} unlocked! ${result.message}`);
+      } else {
+        setStoreFeedback(result.message || 'Purchase could not be completed.');
+      }
+    } finally {
+      setPurchasingSkuId(null);
+    }
+  };
+
+  const handleRestorePurchases = async () => {
+    setStoreFeedback(null);
+    const res = await Services.iap.restorePurchases();
+    if (!res.ok) {
+      setStoreFeedback('Unable to restore purchases right now.');
+      return;
+    }
+    const restoredSkins: string[] = [];
+    for (const skuId of res.restoredSkus) {
+      const def = STORE_CATALOG.find((s) => s.skuId === skuId);
+      if (def?.grantsSkinIds) restoredSkins.push(...def.grantsSkinIds);
+    }
+    if (res.restoredSkus.length > 0) {
+      onUpdateProfile({
+        ...profile,
+        ownedSkus: Array.from(new Set([...(profile.ownedSkus ?? []), ...res.restoredSkus])),
+        unlockedSkins: Array.from(new Set([...(profile.unlockedSkins ?? []), ...restoredSkins])),
+      });
+      onPlayMergeSfx();
+      setStoreFeedback(`Restored ${res.restoredSkus.length} entitlement${res.restoredSkus.length === 1 ? '' : 's'}.`);
+    } else {
+      setStoreFeedback('No previous store entitlements found on this device.');
+    }
+  };
+
+  const handleToggleSeasonMode = () => {
+    onUpdateProfile({
+      ...profile,
+      seasonModeEnabled: !profile.seasonModeEnabled,
+    });
+    onPlayMergeSfx();
   };
 
   const handleRefreshRotatingBounties = () => {
@@ -980,6 +1104,18 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                     <Sparkles className="h-3.5 w-3.5 text-[#FBBF24]" />
                     Wardrobe &amp; Skins
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setCharacterSubTab('store')}
+                    className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-display font-bold cursor-pointer ${
+                      characterSubTab === 'store'
+                        ? 'gothic-ribbon-tab-active text-white'
+                        : 'gothic-ribbon-tab text-[#9C95B4]'
+                    }`}
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5 text-[#C084FC]" />
+                    Broadcast Store
+                  </button>
                 </div>
               </div>
 
@@ -987,7 +1123,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                   <BuildTotalsView totals={hubTotals} section="character" />
                 </div>
-              ) : (
+              ) : characterSubTab === 'wardrobe' ? (
                 <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
                   <div className="stone-card p-2.5 text-[11px] text-[#CFC6E4]">
                     <span className="font-display font-bold text-[#FBBF24]">
@@ -1030,6 +1166,136 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                         renderSkinCard(skin, equippedBotSkin === skin.id, botSkinThumb),
                       )}
                     </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+                  <div className="stone-card flex flex-wrap items-center justify-between gap-2 p-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="flex items-center gap-1.5 font-display text-xs font-bold text-[#FAF5FF]">
+                          <Crown className="h-3.5 w-3.5 text-[#C084FC]" />
+                          Broadcast Store &amp; Supporter Pass
+                        </span>
+                        {!RELEASE_FLAGS.PAYWALL_ENFORCEMENT_ENABLED && (
+                          <span className="rounded bg-[#0F241A] px-1.5 py-0.5 font-mono-num text-[9px] font-extrabold text-[#4ADE80] border border-[#4ADE80]/35">
+                            [PLAYTEST OPEN]
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#B8AED6]">
+                        Zero pay-to-win stats — purely cosmetics &amp; Sanctuary QoL. Test every unlock live below.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRestorePurchases}
+                      className="stone-button min-h-[34px] shrink-0 px-2.5 text-[10px] font-bold text-[#D8B4FE] cursor-pointer"
+                    >
+                      Restore Purchases
+                    </button>
+                  </div>
+
+                  {storeFeedback && (
+                    <div className="rounded-xl bg-[#0F1F18]/92 px-3 py-1.5 text-xs font-bold text-[#4ADE80]">
+                      {storeFeedback}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {STORE_CATALOG.map((sku) => {
+                      const isOwned = ownedSkusSet.has(sku.skuId);
+                      const isBusy = purchasingSkuId === sku.skuId;
+                      const isPass = sku.kind === 'supporter_pass';
+                      const grantedNames = (sku.grantsSkinIds ?? []).map(
+                        (id) => allSkinsById[id]?.name ?? id,
+                      );
+                      return (
+                        <div
+                          key={sku.skuId}
+                          className={`stone-card flex flex-col justify-between gap-2.5 p-3 ${
+                            isPass ? 'sm:col-span-2' : ''
+                          }`}
+                          style={{
+                            borderLeft: `4px solid ${sku.accentHex}`,
+                            background: isOwned
+                              ? `radial-gradient(ellipse at 0% 0%, rgba(74, 222, 128, 0.14), rgba(14, 12, 24, 0.96) 72%)`
+                              : `radial-gradient(ellipse at 0% 0%, ${sku.accentHex}22, rgba(14, 12, 24, 0.96) 72%)`,
+                          }}
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <h4
+                                    className="font-glitch text-sm font-extrabold"
+                                    style={{ color: sku.accentHex }}
+                                  >
+                                    {sku.title}
+                                  </h4>
+                                  {!RELEASE_FLAGS.PAYWALL_ENFORCEMENT_ENABLED && (
+                                    <span className="rounded border border-[#4ADE80]/40 bg-[#0F241A]/90 px-1.5 py-0.5 font-mono-num text-[9px] font-extrabold text-[#4ADE80]">
+                                      [PLAYTEST OPEN]
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-[11px] leading-snug text-[#D6CEEA]">
+                                  {sku.subtitle}
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded-lg bg-[#090712]/90 px-2 py-1 font-mono-num text-xs font-extrabold text-[#FAF5FF]">
+                                {sku.priceDisplay}
+                              </span>
+                            </div>
+
+                            <ul className="mt-2 space-y-1 text-[11px] text-[#CFC6E4]">
+                              {sku.perks.map((perk) => (
+                                <li key={perk} className="flex items-start gap-1.5">
+                                  <span style={{ color: sku.accentHex }}>▸</span>
+                                  <span>{perk}</span>
+                                </li>
+                              ))}
+                            </ul>
+
+                            {grantedNames.length > 0 && (
+                              <div className="mt-2 flex flex-wrap items-center gap-1">
+                                {grantedNames.map((name) => (
+                                  <span
+                                    key={name}
+                                    className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-[#FDE68A]"
+                                  >
+                                    Skin: {name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-end pt-1">
+                            {isOwned ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F241A]/90 px-3 py-1.5 font-mono-num text-[11px] font-extrabold text-[#4ADE80]">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                OWNED &amp; ACTIVE
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handlePurchaseSku(sku)}
+                                className="stone-button-primary flex min-h-[38px] items-center gap-1.5 px-3.5 text-xs font-extrabold text-white disabled:opacity-55 cursor-pointer"
+                              >
+                                <ShoppingBag className="h-3.5 w-3.5" />
+                                {isBusy
+                                  ? 'Unlocking...'
+                                  : !RELEASE_FLAGS.PAYWALL_ENFORCEMENT_ENABLED
+                                    ? `Unlock Free (${sku.priceDisplay})`
+                                    : `Purchase ${sku.priceDisplay}`}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -2369,6 +2635,140 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
             )}
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+              {/* CROSS-TAPE CONNECTED QUESTS */}
+              <div className="stone-card space-y-2 p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#38BDF8]">
+                      <Compass className="h-3.5 w-3.5" />
+                      CROSS-TAPE QUESTS ({CONNECTED_QUESTS.length})
+                    </div>
+                    <p className="text-[10px] text-[#9B95B0]">
+                      Multi-broadcast story directives linking CH-01 &amp; CH-02 — claim SP, Shards &amp; collector skins.
+                    </p>
+                  </div>
+                  {unclaimedConnectedQuestsCount > 0 && (
+                    <span className="rounded-full bg-[#4ADE80] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#050408]">
+                      {unclaimedConnectedQuestsCount} Ready
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {CONNECTED_QUESTS.map((quest) => {
+                    const prog = getQuestProgress(profile, quest);
+                    const complete = isQuestComplete(profile, quest);
+                    const claimed = claimedQuests.has(quest.id);
+                    const overallPct = Math.round(prog.overallPct * 100);
+                    const rewardSkinName = quest.rewardSkinId
+                      ? allSkinsById[quest.rewardSkinId]?.name ?? quest.rewardSkinId
+                      : null;
+                    return (
+                      <div
+                        key={quest.id}
+                        className="rounded-xl border border-white/[0.06] p-2.5"
+                        style={{
+                          background: claimed
+                            ? 'radial-gradient(ellipse at 0% 50%, rgba(74, 222, 128, 0.12), rgba(11,9,20,0.92) 72%)'
+                            : complete
+                              ? 'radial-gradient(ellipse at 0% 50%, rgba(56, 189, 248, 0.18), rgba(14,12,24,0.95) 72%)'
+                              : 'rgba(10, 8, 18, 0.85)',
+                        }}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="font-display text-xs font-bold text-white">
+                                {quest.title}
+                              </h4>
+                              {quest.involvedTapes.map((tId) => {
+                                const tr = TRACK_CATALOG.find((t) => t.trackId === tId);
+                                return (
+                                  <span
+                                    key={tId}
+                                    className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-[#C4B5E0]"
+                                  >
+                                    {tr?.tapeCode ?? tId}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            <p className="mt-0.5 text-[10px] text-[#9B95B0]">{quest.subtitle}</p>
+                          </div>
+                          <span className="shrink-0 font-mono-num text-[10px] font-bold text-[#38BDF8]">
+                            {prog.completedSteps}/{prog.totalSteps} · {overallPct}%
+                          </span>
+                        </div>
+
+                        <div className="mt-2 space-y-1.5">
+                          {prog.steps.map((st) => {
+                            const stepPct = Math.round(st.pct * 100);
+                            return (
+                              <div key={st.step.id} className="space-y-0.5">
+                                <div className="flex items-center justify-between gap-2 text-[10px]">
+                                  <span
+                                    className={`truncate ${
+                                      st.completed
+                                        ? 'font-semibold text-[#4ADE80]'
+                                        : 'text-[#D6CEEA]'
+                                    }`}
+                                  >
+                                    {st.completed ? '✓ ' : '○ '}
+                                    {st.step.label}
+                                  </span>
+                                  <span className="shrink-0 font-mono-num text-[9px] text-[#B8AED6]">
+                                    {st.current}/{st.target}
+                                  </span>
+                                </div>
+                                <div className="h-1 w-full overflow-hidden rounded-full bg-[#07060C]">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-[#38BDF8] to-[#4ADE80]"
+                                    style={{ width: `${stepPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-[10px] font-bold">
+                            <span className="text-[#C084FC]">+{quest.rewardSp} SP</span>
+                            <span className="text-[#6F668A]">·</span>
+                            <span className="text-[#F59E0B]">+{quest.rewardShards} Shards</span>
+                            {rewardSkinName && (
+                              <>
+                                <span className="text-[#6F668A]">·</span>
+                                <span className="text-[#FDE68A]">Skin: {rewardSkinName}</span>
+                              </>
+                            )}
+                          </div>
+                          {claimed ? (
+                            <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-bold text-[#4ADE80]">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Claimed
+                            </span>
+                          ) : complete ? (
+                            <button
+                              type="button"
+                              onClick={() => handleClaimConnectedQuest(quest)}
+                              className="stone-button-acid flex min-h-[32px] items-center gap-1 px-2.5 text-[10px] font-extrabold text-white cursor-pointer"
+                            >
+                              <Gift className="h-3.5 w-3.5" />
+                              Claim Quest
+                            </button>
+                          ) : (
+                            <span className="font-mono-num text-[10px] text-[#7E7494]">
+                              In Progress
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* 3 ROTATING / SHARD-REFRESHABLE BROADCAST CONTRACTS */}
               <div className="stone-card space-y-2 p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2562,6 +2962,24 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                     >
                       Risk Contracts ({activeContracts.length}/5)
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setPortalSubTab('season')}
+                      className={`flex min-h-[36px] items-center gap-1.5 px-3 text-xs font-bold cursor-pointer ${
+                        portalSubTab === 'season'
+                          ? 'stone-button-crimson text-white'
+                          : 'stone-button text-[#FDE68A]'
+                      }`}
+                    >
+                      <Flame className="h-3.5 w-3.5 text-[#F43F5E]" />
+                      <span>Season 01</span>
+                      {profile.seasonModeEnabled && (
+                        <span
+                          className="h-2 w-2 rounded-full bg-[#4ADE80] shadow-[0_0_8px_#4ADE80]"
+                          aria-label="Season Mode Active"
+                        />
+                      )}
+                    </button>
                   </div>
                   <div className="font-mono-num text-[10px] font-bold text-[#F59E0B]">
                     {Math.round(contractMods.xpMult * 100)}% XP ·{' '}
@@ -2673,6 +3091,37 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                             </div>
                           </button>
 
+                          {/* YouTube Music DSP Link Action Bar */}
+                          {RELEASE_FLAGS.YOUTUBE_MUSIC_LINKS_ENABLED &&
+                            (() => {
+                              const ytUrl = tr.dspLinks?.youtubeMusicUrl?.trim() ?? '';
+                              return (
+                                <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] bg-[#0D0A17]/90 px-2.5 py-1.5">
+                                  <span className="flex items-center gap-1.5 font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#9C95B4]">
+                                    <Music2 className="h-3 w-3 text-[#F43F5E]" />
+                                    OFFICIAL TRACK STREAM
+                                  </span>
+                                  {ytUrl ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        window.open(ytUrl, '_blank', 'noopener,noreferrer');
+                                      }}
+                                      className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-[#F43F5E]/45 bg-[#2A0B16]/90 px-2 py-0.5 font-mono-num text-[9.5px] font-extrabold text-[#FDA4AF] transition-colors hover:bg-[#3B1020] cursor-pointer"
+                                    >
+                                      <span>YOUTUBE MUSIC</span>
+                                      <ExternalLink className="h-2.5 w-2.5" />
+                                    </button>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono-num text-[9px] font-bold text-[#8E84AA]">
+                                      YT MUSIC LINK PENDING
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
+
                           {/* Per-Track Mastery & Encore Milestones */}
                           <div className="space-y-1 border-t border-white/[0.06] bg-[#0B0914]/80 px-2.5 py-2">
                             {milestones.map((ms) => {
@@ -2782,7 +3231,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                       </div>
                     ))}
                   </div>
-                ) : (
+                ) : portalSubTab === 'contracts' ? (
                   <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
                     {(() => {
                       const unlockedContractTier = getUnlockedContractTier(profile);
@@ -2894,6 +3343,198 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                       );
                     })()}
                   </div>
+                ) : (
+                  /* SEASON 01: DEAD AIR — FRESH-CHAR COMPETITION, MILESTONES & TOP-5 LEADERBOARD */
+                  (() => {
+                    const seasonActive = Boolean(profile.seasonModeEnabled);
+                    const topEntries = [...(profile.seasonLeaderboard ?? [])]
+                      .sort((a, b) => b.score - a.score)
+                      .slice(0, 5);
+                    const bestSeasonScore = topEntries[0]?.score ?? 0;
+
+                    return (
+                      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                        {/* Season 01 Competition Toggle Card */}
+                        <div
+                          className="stone-card flex flex-col gap-2.5 p-3"
+                          style={{
+                            borderLeft: `4px solid ${CURRENT_SEASON.themeAccentHex}`,
+                            background: seasonActive
+                              ? 'radial-gradient(ellipse at 0% 0%, rgba(244, 63, 94, 0.24), rgba(14, 10, 22, 0.96) 72%)'
+                              : 'radial-gradient(ellipse at 0% 0%, rgba(244, 63, 94, 0.10), rgba(14, 12, 24, 0.95) 72%)',
+                          }}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 font-glitch text-xs font-extrabold tracking-wide text-[#FDA4AF] sm:text-sm">
+                                <Flame className="h-4 w-4 shrink-0 text-[#F43F5E]" />
+                                <span>SEASON 01: DEAD AIR — FRESH-CHAR COMPETITION</span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-[#D6CEEA]">
+                                {CURRENT_SEASON.subtitle}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleToggleSeasonMode}
+                              className={`flex min-h-[38px] shrink-0 items-center gap-1.5 px-3 text-xs font-extrabold cursor-pointer ${
+                                seasonActive
+                                  ? 'stone-button-crimson text-white'
+                                  : 'stone-button text-[#FDE68A]'
+                              }`}
+                            >
+                              <span>{seasonActive ? 'SEASON MODE: ON' : 'ENABLE SEASON MODE'}</span>
+                            </button>
+                          </div>
+
+                          <ul className="space-y-1 border-t border-white/[0.06] pt-2 text-[10.5px] text-[#B8AED6]">
+                            {CURRENT_SEASON.rules.map((rule) => (
+                              <li key={rule} className="flex items-start gap-1.5">
+                                <span className="text-[#F43F5E]">▸</span>
+                                <span>{rule}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        {/* 3 Seasonal Milestone Bars */}
+                        <div className="stone-card space-y-2 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 font-display text-xs font-bold text-[#FDE68A]">
+                              <Trophy className="h-3.5 w-3.5 text-[#F59E0B]" />
+                              SEASON 01 MILESTONES
+                            </span>
+                            <span className="font-mono-num text-[10px] font-bold text-[#FDA4AF]">
+                              Best Score: {bestSeasonScore.toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            {CURRENT_SEASON.milestones.map((ms) => {
+                              const pct = Math.min(
+                                100,
+                                Math.round((bestSeasonScore / Math.max(1, ms.targetScore)) * 100),
+                              );
+                              const reached = bestSeasonScore >= ms.targetScore;
+                              const skinName = ms.rewardSkinId
+                                ? allSkinsById[ms.rewardSkinId]?.name ?? ms.rewardSkinId
+                                : null;
+                              return (
+                                <div
+                                  key={ms.id}
+                                  className="rounded-xl border border-white/[0.06] bg-[#0A0814]/85 p-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span
+                                      className={`font-display font-bold ${
+                                        reached ? 'text-[#4ADE80]' : 'text-white'
+                                      }`}
+                                    >
+                                      {reached ? '✓ ' : ''}
+                                      {ms.title}
+                                    </span>
+                                    <span className="font-mono-num text-[10px] font-bold text-[#FDE68A]">
+                                      {Math.min(ms.targetScore, bestSeasonScore).toLocaleString()} /{' '}
+                                      {ms.targetScore.toLocaleString()}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#05040A]">
+                                    <div
+                                      className="h-full bg-gradient-to-r from-[#F43F5E] via-[#F59E0B] to-[#4ADE80]"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <div className="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono-num text-[9.5px] text-[#C4B5E0]">
+                                    <span>
+                                      +{ms.rewardSp} SP · +{ms.rewardShards} Shards
+                                      {skinName ? ` · Skin: ${skinName}` : ''}
+                                    </span>
+                                    <span className={reached ? 'font-bold text-[#4ADE80]' : 'text-[#8E84AA]'}>
+                                      {reached ? 'UNLOCKED' : `${pct}%`}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Top-5 Local Season Leaderboard */}
+                        <div className="stone-card space-y-2 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 font-display text-xs font-bold text-[#E9D5FF]">
+                              <Crown className="h-3.5 w-3.5 text-[#FBBF24]" />
+                              TOP-5 LOCAL SEASON LEADERBOARD
+                            </span>
+                            <span className="font-mono-num text-[9.5px] text-[#9C95B4]">
+                              {CURRENT_SEASON.title}
+                            </span>
+                          </div>
+
+                          {topEntries.length === 0 ? (
+                            <p className="rounded-xl bg-[#0A0814]/80 px-3 py-4 text-center text-[11px] text-[#9B95B0]">
+                              No Season 01 runs recorded yet. Toggle Season Mode ON and launch any tape to post your first fresh-character score.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {topEntries.map((entry, idx) => {
+                                const tr = TRACK_CATALOG.find((t) => t.trackId === entry.trackId);
+                                const dateLabel = entry.dateIso ? entry.dateIso.slice(0, 10) : '';
+                                return (
+                                  <div
+                                    key={entry.id}
+                                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-[#0A0814]/88 px-2.5 py-1.5 text-[11px]"
+                                  >
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <span
+                                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono-num text-[10px] font-extrabold ${
+                                          idx === 0
+                                            ? 'bg-[#F59E0B]/25 text-[#FDE68A]'
+                                            : idx === 1
+                                              ? 'bg-white/15 text-[#E2E8F0]'
+                                              : idx === 2
+                                                ? 'bg-[#C2410C]/25 text-[#FDBA74]'
+                                                : 'bg-white/[0.06] text-[#9C95B4]'
+                                        }`}
+                                      >
+                                        #{idx + 1}
+                                      </span>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="truncate font-display text-xs font-bold text-white">
+                                            {tr?.displayName ?? entry.trackId}
+                                          </span>
+                                          <span
+                                            className={`shrink-0 rounded px-1 py-0.5 font-mono-num text-[8.5px] font-extrabold ${
+                                              entry.extracted
+                                                ? 'bg-[#0F241A] text-[#4ADE80]'
+                                                : 'bg-[#2A0B16] text-[#FDA4AF]'
+                                            }`}
+                                          >
+                                            {entry.extracted ? 'EXTRACTED' : 'SIGNAL LOST'}
+                                          </span>
+                                        </div>
+                                        <div className="font-mono-num text-[9.5px] text-[#9C95B4]">
+                                          {entry.kills} Kills · Loop {entry.loopNumber} · Risk{' '}
+                                          {entry.riskTier}
+                                          {dateLabel ? ` · ${dateLabel}` : ''}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="shrink-0 text-right font-mono-num">
+                                      <div className="text-xs font-extrabold text-[#FDE68A]">
+                                        {entry.score.toLocaleString()}
+                                      </div>
+                                      <div className="text-[8.5px] text-[#8E84AA]">PTS</div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()
                 )}
 
                 <div className="stone-card shrink-0 p-2">
@@ -2951,6 +3592,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                   <Play className="h-4 w-4 fill-current" />
                   INSERT {activeTrack.tapeCode ?? getEpisodeByTrackId(activeTrack.trackId).tapeCode} · {activeTrack.displayName.toUpperCase()}
                   {activeContracts.length > 0 ? ` · ${activeContracts.length} SEALS` : ''}
+                  {profile.seasonModeEnabled ? ' · SEASON 01' : ''}
                 </button>
               </div>
             );

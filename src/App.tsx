@@ -49,6 +49,7 @@ import {
   TACTICAL_MASTERY_TASKS,
 } from './data/glitchLore';
 import { Services } from './services/ServiceProviders';
+import { computeSeasonRunScore } from './data/questsAndSeasons';
 import { computeBackpackSnapshot, sanitizeBackpackGrid } from './engine/BackpackEngine';
 import { AudioConductor } from './engine/AudioConductor';
 import { disposeCombatVfx } from './engine/CombatVfxRenderer';
@@ -144,6 +145,11 @@ function createDefaultProfile(): PlayerProfile {
     unlockedSkins: getDefaultUnlockedSkinIds(),
     tutorialPhase: 'cold_open',
     unlockedSanctuaryFeatures: [],
+    ownedSkus: [],
+    claimedQuestIds: [],
+    questStats: {},
+    seasonModeEnabled: false,
+    seasonLeaderboard: [],
   };
 }
 
@@ -241,6 +247,7 @@ function loadAndMigrateProfile(): PlayerProfile {
       equippedHeroSkin: loaded.equippedHeroSkin ?? fresh.equippedHeroSkin,
       equippedBotSkin: loaded.equippedBotSkin ?? fresh.equippedBotSkin,
       unlockedSkins: loaded.unlockedSkins ?? fresh.unlockedSkins,
+      ownedSkus: Array.isArray(loaded.ownedSkus) ? loaded.ownedSkus : fresh.ownedSkus,
     };
     Services.save.save(resetProfile);
     return resetProfile;
@@ -285,6 +292,12 @@ function loadAndMigrateProfile(): PlayerProfile {
     unlockedSkins: loaded.unlockedSkins ?? getDefaultUnlockedSkinIds(),
     tutorialPhase: resolvedTutorialPhase,
     unlockedSanctuaryFeatures: resolvedUnlockedFeatures,
+    ownedSkus: Array.isArray(loaded.ownedSkus) ? loaded.ownedSkus : [],
+    claimedQuestIds: Array.isArray(loaded.claimedQuestIds) ? loaded.claimedQuestIds : [],
+    questStats:
+      loaded.questStats && typeof loaded.questStats === 'object' ? { ...loaded.questStats } : {},
+    seasonModeEnabled: Boolean(loaded.seasonModeEnabled),
+    seasonLeaderboard: Array.isArray(loaded.seasonLeaderboard) ? loaded.seasonLeaderboard : [],
   };
   let needsSave = loaded.tutorialPhase === undefined;
 
@@ -381,6 +394,72 @@ function grantOverallXp(
   };
 }
 
+function mergeRunQuestStats(
+  prevQuestStats: Record<string, number> | undefined,
+  params: {
+    trackId: string;
+    kills: number;
+    extracted: boolean;
+    completedFullSong: boolean;
+    totalKillsAfter: number;
+    totalExtractedAfter: number;
+    tacticalStats: NonNullable<PlayerProfile['tacticalStats']>;
+    trackClearsAfter?: number;
+  },
+): Record<string, number> {
+  const next: Record<string, number> = { ...(prevQuestStats ?? {}) };
+  const killsKey = `${params.trackId}_kills`;
+  next[killsKey] = (next[killsKey] ?? 0) + Math.max(0, params.kills);
+  if (params.extracted && params.completedFullSong) {
+    const clearsKey = `${params.trackId}_clears`;
+    next[clearsKey] = Math.max((next[clearsKey] ?? 0) + 1, params.trackClearsAfter ?? 0);
+  }
+  next.shrines_cleared = Math.max(next.shrines_cleared ?? 0, params.tacticalStats.shrinesCleared ?? 0);
+  next.boosts_cast = Math.max(next.boosts_cast ?? 0, params.tacticalStats.boostsCast ?? 0);
+  next.bosses_slain = Math.max(next.bosses_slain ?? 0, params.tacticalStats.bossesSlain ?? 0);
+  next.encore_clears = Math.max(next.encore_clears ?? 0, params.tacticalStats.encoreClears ?? 0);
+  next.high_risk_extracts = Math.max(
+    next.high_risk_extracts ?? 0,
+    params.tacticalStats.highRiskExtracts ?? 0,
+  );
+  next.total_kills = Math.max(next.total_kills ?? 0, params.totalKillsAfter);
+  next.total_extracted_runs = Math.max(next.total_extracted_runs ?? 0, params.totalExtractedAfter);
+  return next;
+}
+
+function appendSeasonLeaderboardEntry(
+  existing: PlayerProfile['seasonLeaderboard'],
+  entry: {
+    trackId: string;
+    kills: number;
+    loopNumber: number;
+    riskTier: number;
+    extracted: boolean;
+    bossSlain: boolean;
+  },
+): NonNullable<PlayerProfile['seasonLeaderboard']> {
+  const score = computeSeasonRunScore(
+    entry.kills,
+    entry.loopNumber,
+    entry.riskTier,
+    entry.extracted,
+    entry.bossSlain,
+  );
+  const nextEntry = {
+    id: `s01_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    dateIso: new Date().toISOString(),
+    trackId: entry.trackId,
+    score,
+    kills: entry.kills,
+    loopNumber: entry.loopNumber,
+    riskTier: entry.riskTier,
+    extracted: entry.extracted,
+  };
+  return [...(existing ?? []), nextEntry]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10);
+}
+
 export default function App() {
   const [profile, setProfile] = useState<PlayerProfile>(() => loadAndMigrateProfile());
   const [showStartup, setShowStartup] = useState<boolean>(() => {
@@ -399,6 +478,8 @@ export default function App() {
   const [levelUpDraftMode, setLevelUpDraftMode] = useState<LevelUpDraftMode>('synergy');
   const [levelUpDraftLevel, setLevelUpDraftLevel] = useState(2);
   const [freeRerolls, setFreeRerolls] = useState(1);
+  const [reviveUsedThisRun, setReviveUsedThisRun] = useState(false);
+  const [rewardedBoostApplied, setRewardedBoostApplied] = useState(false);
   const [extractionWasMonster, setExtractionWasMonster] = useState(false);
   const [extractionIsHalfway, setExtractionIsHalfway] = useState(false);
   const [runTotalsSnapshot, setRunTotalsSnapshot] = useState<BuildTotalsSnapshot | null>(null);
@@ -438,6 +519,9 @@ export default function App() {
   const keysRef = useRef<Set<string>>(new Set());
   const pendingCombatDeltaRef = useRef<PendingCombatStatsDelta>(createEmptyCombatDelta());
   const pendingRunSalvageRef = useRef<{ xp: number; shards: number }>({ xp: 0, shards: 0 });
+  const activeRunTrackIdRef = useRef<string>(TRACK_CATALOG[0].trackId);
+  const runBossSlainRef = useRef<boolean>(false);
+  const runSeasonModeRef = useRef<boolean>(false);
 
   runStateRef.current = runState;
   profileRef.current = profile;
@@ -574,6 +658,11 @@ export default function App() {
       thumbstickScale: cur.thumbstickScale,
       vhsFxMode: cur.vhsFxMode ?? 'full',
       thumbstickMode: cur.thumbstickMode ?? 'fixed',
+      ownedSkus: cur.ownedSkus ?? [],
+      claimedQuestIds: [],
+      questStats: {},
+      seasonModeEnabled: false,
+      seasonLeaderboard: [],
     };
     updateProfile(reset);
     audioRef.current?.playSfx('click');
@@ -890,15 +979,42 @@ export default function App() {
         // Discard unextracted mid-run salvage so equipped hub items cannot be salvaged & kept on death
         pendingRunSalvageRef.current = { xp: 0, shards: 0 };
         const cur = flushPendingCombatStats(false);
+        const snap = simRef.current?.getHudSnapshot();
+        const activeTrackId =
+          activeRunTrackIdRef.current ||
+          (TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0]).trackId;
         const levelBefore = cur.overallLevel;
         const salvageMult = 0.5 + (cur.skillTreeRanks['salvage_mastery'] ?? 0) * 0.1;
         const contractMods = computeContractModifiers(cur.activeRiskContracts);
         const finalXp = Math.round(xpEarned * salvageMult);
         const shardSalvage = Math.round((8 + Math.floor(kills * 0.4)) * contractMods.shardMult);
+        const totalKillsAfter = cur.totalKills + kills;
+        const nextQuestStats = mergeRunQuestStats(cur.questStats, {
+          trackId: activeTrackId,
+          kills,
+          extracted: false,
+          completedFullSong: false,
+          totalKillsAfter,
+          totalExtractedAfter: cur.totalExtractedRuns,
+          tacticalStats: cur.tacticalStats ?? {},
+        });
+        const isSeasonRun = Boolean(runSeasonModeRef.current || cur.seasonModeEnabled);
+        const nextSeasonLeaderboard = isSeasonRun
+          ? appendSeasonLeaderboardEntry(cur.seasonLeaderboard, {
+              trackId: activeTrackId,
+              kills,
+              loopNumber: snap?.loopNumber ?? 1,
+              riskTier: cur.selectedRiskTier,
+              extracted: false,
+              bossSlain: runBossSlainRef.current,
+            })
+          : cur.seasonLeaderboard;
         const updated = grantOverallXp(
           {
             ...cur,
-            totalKills: cur.totalKills + kills,
+            totalKills: totalKillsAfter,
+            questStats: nextQuestStats,
+            seasonLeaderboard: nextSeasonLeaderboard,
           },
           finalXp,
           shardSalvage,
@@ -906,6 +1022,15 @@ export default function App() {
         profileRef.current = updated;
         setProfile(updated);
         Services.save.save(updated);
+        Services.telemetry.trackEvent('run_death', {
+          trackId: activeTrackId,
+          kills,
+          xpEarned: finalXp,
+          shardSalvage,
+          deathContext,
+          riskTier: cur.selectedRiskTier,
+          seasonMode: isSeasonRun,
+        });
         setEndSummary({
           extracted: false,
           kills,
@@ -940,8 +1065,10 @@ export default function App() {
         const d = pendingCombatDeltaRef.current;
         if (ev === 'shrine_cleared') d.shrinesCleared += 1;
         else if (ev === 'boost_cast') d.boostsCast += 1;
-        else if (ev === 'boss_slain') d.bossesSlain += 1;
-        else if (ev === 'elite_slain') d.elitesSlain += 1;
+        else if (ev === 'boss_slain') {
+          d.bossesSlain += 1;
+          runBossSlainRef.current = true;
+        } else if (ev === 'elite_slain') d.elitesSlain += 1;
         d.dirty = true;
       },
       onShrineBonusShards: (shardsGain) => {
@@ -1137,7 +1264,10 @@ export default function App() {
     audioRef.current?.playSfx('click');
     const cur = profileRef.current;
     pendingRunSalvageRef.current = { xp: 0, shards: 0 };
-    setRunGrid(cur.equippedGrid.map((i) => ({ ...i })));
+    runBossSlainRef.current = false;
+    setReviveUsedThisRun(false);
+    setRewardedBoostApplied(false);
+    setRunGrid(cur.seasonModeEnabled ? [] : cur.equippedGrid.map((i) => ({ ...i })));
     setRunTray([]);
     setEndSummary(null);
     setHud(null);
@@ -1154,11 +1284,25 @@ export default function App() {
       cur.tutorialPhase === 'cold_open'
         ? TRACK_CATALOG[0]
         : (TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0]);
-    const dim = getBackpackGridSize(cur.skillTreeRanks['backpack_size'] ?? 0);
-    const { validGrid: cleanGrid } = sanitizeBackpackGrid(cur.equippedGrid, dim.cols, dim.rows);
+    const isSeasonRun = Boolean(cur.seasonModeEnabled);
+    activeRunTrackIdRef.current = launchTrack.trackId;
+    runSeasonModeRef.current = isSeasonRun;
+    runBossSlainRef.current = false;
+    setReviveUsedThisRun(false);
+    setRewardedBoostApplied(false);
+
+    const dim = getBackpackGridSize(isSeasonRun ? 0 : (cur.skillTreeRanks['backpack_size'] ?? 0));
+    const { validGrid: cleanGrid } = sanitizeBackpackGrid(
+      isSeasonRun ? [] : cur.equippedGrid,
+      dim.cols,
+      dim.rows,
+    );
     const clonedGrid = cleanGrid.map((i) => ({ ...i }));
     const launchProfile: PlayerProfile = {
       ...cur,
+      overallLevel: isSeasonRun ? 1 : cur.overallLevel,
+      skillTreeRanks: isSeasonRun ? {} : cur.skillTreeRanks,
+      equippedGrid: clonedGrid,
       selectedRiskTier: Math.min(cur.selectedRiskTier, getUnlockedRiskTier(cur, launchTrack.trackId)),
       activeRiskContracts: sanitizeActiveContracts(cur, cur.activeRiskContracts),
     };
@@ -1179,6 +1323,12 @@ export default function App() {
     simRef.current?.startRun(launchTrack, launchProfile, snap, starter, clonedGrid.length);
     setHud(simRef.current?.getHudSnapshot() ?? null);
     setRunState('Running');
+    Services.telemetry.trackEvent('run_start', {
+      trackId: launchTrack.trackId,
+      starter,
+      riskTier: launchProfile.selectedRiskTier,
+      seasonMode: isSeasonRun,
+    });
 
     // Non-blocking 420ms Cursed VHS Tape-Slam transition (skipped if VHS FX is Off)
     if (tapeSlamTimerRef.current !== null) {
@@ -1240,6 +1390,74 @@ export default function App() {
     }
   };
 
+  const handleAdSynergyReroll = async () => {
+    const result = await Services.ads.showRewardedAd('synergy_reroll');
+    if (!result.rewarded) return;
+    audioRef.current?.playSfx('click');
+    const sim = simRef.current;
+    if (!sim) return;
+    const nextRoll = sim.rerollSynergies() ?? sim.skipSkillUnlockToSynergies();
+    if (nextRoll) {
+      setLevelUpCards(nextRoll.cards);
+      setLevelUpDraftMode(nextRoll.draftMode);
+      Services.telemetry.trackEvent('rewarded_synergy_reroll', {
+        mode: result.mode,
+        draftLevel: levelUpDraftLevel,
+      });
+    }
+  };
+
+  const handleRewardedRevive = async () => {
+    if (reviveUsedThisRun) return;
+    const simWithRevive = simRef.current as
+      | (GameSimulation & { reviveHero?: () => boolean })
+      | null;
+    if (!simWithRevive || typeof simWithRevive.reviveHero !== 'function') return;
+    const result = await Services.ads.showRewardedAd('run_revive');
+    if (!result.rewarded) return;
+    const revived = simWithRevive.reviveHero();
+    if (!revived) return;
+    setReviveUsedThisRun(true);
+    setEndSummary(null);
+    setHud(simRef.current?.getHudSnapshot() ?? null);
+    audioRef.current?.resumeTrack();
+    setRunState('Running');
+    Services.telemetry.trackEvent('rewarded_revive', {
+      mode: result.mode,
+      trackId: activeRunTrackIdRef.current,
+    });
+  };
+
+  const handleRewardedEndBoost = async () => {
+    if (rewardedBoostApplied || !endSummary) return;
+    const result = await Services.ads.showRewardedAd('end_run_boost');
+    if (!result.rewarded) return;
+    const bonusXp = Math.max(1, Math.round(endSummary.xpEarned * 0.35));
+    const bonusShards = Math.max(0, Math.round((endSummary.salvageShards ?? 0) * 0.35));
+    const updated = grantOverallXp(profileRef.current, bonusXp, bonusShards);
+    updateProfile(updated);
+    setRewardedBoostApplied(true);
+    setEndSummary((prev) =>
+      prev
+        ? {
+            ...prev,
+            xpEarned: prev.xpEarned + bonusXp,
+            salvageShards: (prev.salvageShards ?? 0) + bonusShards,
+            levelAfter: updated.overallLevel,
+            overallXp: updated.overallXp,
+            overallXpToNext: overallXpForLevel(updated.overallLevel),
+          }
+        : prev,
+    );
+    audioRef.current?.playSfx('levelup');
+    Services.telemetry.trackEvent('rewarded_end_boost', {
+      mode: result.mode,
+      bonusXp,
+      bonusShards,
+      trackId: activeRunTrackIdRef.current,
+    });
+  };
+
   const handleSkipSkillUnlockToSynergies = () => {
     audioRef.current?.playSfx('click');
     const nextRoll = simRef.current?.skipSkillUnlockToSynergies();
@@ -1257,7 +1475,10 @@ export default function App() {
     pendingRunSalvageRef.current = { xp: 0, shards: 0 };
     const xpEarned = Math.max(85, sim.getRunXpTotal()) + Math.max(0, pendingSalvage.xp);
     const cur = flushPendingCombatStats(false);
-    const activeTrack = TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0];
+    const activeTrack =
+      TRACK_CATALOG.find((t) => t.trackId === activeRunTrackIdRef.current) ??
+      TRACK_CATALOG[cur.selectedTrackIndex] ??
+      TRACK_CATALOG[0];
     const contractMods = computeContractModifiers(cur.activeRiskContracts);
     const shardReward =
       Math.round((22 + Math.floor(snap.kills * 0.9)) * contractMods.shardMult) +
@@ -1286,10 +1507,11 @@ export default function App() {
     // Update Per-Track Mastery & Encore record
     const prevMastery = getTrackMasteryRecord(cur, activeTrack.trackId);
     const runChallengeRating = cur.selectedRiskTier + contractMods.challengeRating;
+    const nextTrackClears = prevMastery.clears + (completedFullSong ? 1 : 0);
     const nextMastery = {
       ...(cur.trackMastery ?? {}),
       [activeTrack.trackId]: {
-        clears: prevMastery.clears + (completedFullSong ? 1 : 0),
+        clears: nextTrackClears,
         bestRiskTier: completedFullSong
           ? Math.max(prevMastery.bestRiskTier, cur.selectedRiskTier)
           : prevMastery.bestRiskTier,
@@ -1318,6 +1540,29 @@ export default function App() {
       cur.selectedRiskTier,
       completedFullSong,
     );
+    const totalExtractedAfter = cur.totalExtractedRuns + 1;
+    const totalKillsAfter = cur.totalKills + snap.kills;
+    const nextQuestStats = mergeRunQuestStats(cur.questStats, {
+      trackId: activeTrack.trackId,
+      kills: snap.kills,
+      extracted: true,
+      completedFullSong,
+      totalKillsAfter,
+      totalExtractedAfter,
+      tacticalStats: nextStats,
+      trackClearsAfter: nextTrackClears,
+    });
+    const isSeasonRun = Boolean(runSeasonModeRef.current || cur.seasonModeEnabled);
+    const nextSeasonLeaderboard = isSeasonRun
+      ? appendSeasonLeaderboardEntry(cur.seasonLeaderboard, {
+          trackId: activeTrack.trackId,
+          kills: snap.kills,
+          loopNumber: snap.loopNumber,
+          riskTier: cur.selectedRiskTier,
+          extracted: true,
+          bossSlain: completedFullSong || runBossSlainRef.current,
+        })
+      : cur.seasonLeaderboard;
     const updated = grantOverallXp(
       {
         ...cur,
@@ -1325,17 +1570,29 @@ export default function App() {
         unlockedRiskTierByTrack: riskLadderResult.unlockedRiskTierByTrack,
         firstBossExtractSeen: Boolean(cur.firstBossExtractSeen || completedFullSong),
         unlockedContractTier: contractLadderResult.nextTier,
-        totalExtractedRuns: cur.totalExtractedRuns + 1,
-        totalKills: cur.totalKills + snap.kills,
-        equippedGrid: runGridRef.current,
+        totalExtractedRuns: totalExtractedAfter,
+        totalKills: totalKillsAfter,
+        equippedGrid: isSeasonRun ? cur.equippedGrid : runGridRef.current,
         hubStash: [...banked, ...cur.hubStash],
         tacticalStats: nextStats,
         trackMastery: nextMastery,
+        questStats: nextQuestStats,
+        seasonLeaderboard: nextSeasonLeaderboard,
       },
       xpEarned,
       shardReward,
     );
     updateProfile(updated);
+    Services.telemetry.trackEvent('run_extract', {
+      trackId: activeTrack.trackId,
+      kills: snap.kills,
+      xpEarned,
+      shardReward,
+      loopNumber: snap.loopNumber,
+      riskTier: cur.selectedRiskTier,
+      halfway: extractionIsHalfway,
+      seasonMode: isSeasonRun,
+    });
     sim.stopRun();
     setEndSummary({
       extracted: true,
@@ -1547,6 +1804,7 @@ export default function App() {
               hasTwinMythicKeystone={(profile.skillTreeRanks['ks_twin_mythic_conduit'] ?? 0) > 0}
               onSelect={handleSelectSynergy}
               onReroll={handleRerollSynergy}
+              onAdReroll={Services.ads.canOffer('synergy_reroll') ? handleAdSynergyReroll : undefined}
               onSkipToSynergies={handleSkipSkillUnlockToSynergies}
             />
           )}
@@ -1637,6 +1895,17 @@ export default function App() {
               levelAfter={endSummary.levelAfter}
               overallXp={endSummary.overallXp}
               overallXpToNext={endSummary.overallXpToNext}
+              canRewardedRevive={Boolean(
+                !endSummary.extracted &&
+                  !reviveUsedThisRun &&
+                  Services.ads.canOffer('run_revive') &&
+                  typeof (simRef.current as unknown as { reviveHero?: () => boolean })?.reviveHero ===
+                    'function',
+              )}
+              onRewardedRevive={handleRewardedRevive}
+              canRewardedBoost={Services.ads.canOffer('end_run_boost')}
+              rewardedBoostApplied={rewardedBoostApplied}
+              onRewardedBoost={handleRewardedEndBoost}
               onReturnHub={handleReturnHub}
               onPlayAgain={handleLaunchRun}
             />

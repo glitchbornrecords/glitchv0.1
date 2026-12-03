@@ -387,10 +387,13 @@ const SURFACE_ATLAS: Record<Exclude<SurfaceTexKey, 'tex_wall_masonry_stormy'>, S
 };
 
 let activeLayoutId: string | null = null;
-let chunkCanvases: HTMLCanvasElement[] = [];
+let chunkCanvases: Array<HTMLCanvasElement | null> = [];
+let chunkBakedVersions: number[] = [];
+let pendingBakeQueue: number[] = [];
 let bakedDecalVersion = 0;
 let currentDecalAssetVersion = 0;
 let propPlatesStarted = false;
+const MAX_OFFSCREEN_CHUNKS_PER_FRAME = 2;
 const propSprites = new Map<PropKey, HTMLCanvasElement>();
 const surfaceTextures = new Map<SurfaceTexKey, HTMLCanvasElement>();
 const surfacePatterns = new Map<string, CanvasPattern>();
@@ -1244,29 +1247,102 @@ function buildSingleChunkCanvas(
   return canvas;
 }
 
+function getSpawnChunkCoords(layout: HandcraftedLevelLayout): { col: number; row: number } {
+  const sp = layout.spawnPoint;
+  for (const chunk of layout.chunks) {
+    if (sp.x >= chunk.xMin && sp.x <= chunk.xMax && sp.y >= chunk.yMin && sp.y <= chunk.yMax) {
+      return { col: chunk.col, row: chunk.row };
+    }
+  }
+  return {
+    col: Math.floor(ARENA_CHUNK_COLS * 0.5),
+    row: Math.floor(ARENA_CHUNK_ROWS * 0.5),
+  };
+}
+
+function buildPrioritizedChunkOrder(layout: HandcraftedLevelLayout): number[] {
+  const { col: spawnCol, row: spawnRow } = getSpawnChunkCoords(layout);
+  const indices = layout.chunks.map((_, idx) => idx);
+  indices.sort((a, b) => {
+    const ca = layout.chunks[a];
+    const cb = layout.chunks[b];
+    const da = Math.hypot(ca.col - spawnCol, ca.row - spawnRow);
+    const db = Math.hypot(cb.col - spawnCol, cb.row - spawnRow);
+    return da - db;
+  });
+  return indices;
+}
+
+function bakeChunkAtIndex(
+  layout: HandcraftedLevelLayout,
+  idx: number,
+): HTMLCanvasElement | null {
+  const chunk = layout.chunks[idx];
+  if (!chunk) return null;
+  const prev = chunkCanvases[idx];
+  if (prev) {
+    prev.width = 0;
+    prev.height = 0;
+  }
+  const baked = buildSingleChunkCanvas(layout, chunk);
+  chunkCanvases[idx] = baked;
+  chunkBakedVersions[idx] = currentDecalAssetVersion;
+  return baked;
+}
+
 export function preparePaintedArena(layout: HandcraftedLevelLayout): void {
   ensurePropPlatesLoaded();
+  const totalChunks = layout.chunks.length;
   if (
     activeLayoutId === layout.trackId &&
-    chunkCanvases.length === 36 &&
+    chunkCanvases.length === totalChunks &&
     bakedDecalVersion === currentDecalAssetVersion
   ) {
     return;
   }
-  disposePaintedArenaAssets();
   if (typeof document === 'undefined') return;
 
+  // Same layout but decals/surface textures finished streaming in:
+  // keep existing chunk canvases visible and progressively re-bake via priority queue (zero hitch!)
+  if (activeLayoutId === layout.trackId && chunkCanvases.length === totalChunks) {
+    bakedDecalVersion = currentDecalAssetVersion;
+    pendingBakeQueue = buildPrioritizedChunkOrder(layout);
+    return;
+  }
+
+  disposePaintedArenaAssets();
   activeLayoutId = layout.trackId;
   bakedDecalVersion = currentDecalAssetVersion;
-  chunkCanvases = layout.chunks.map((chunk) => buildSingleChunkCanvas(layout, chunk));
+  chunkCanvases = new Array<HTMLCanvasElement | null>(totalChunks).fill(null);
+  chunkBakedVersions = new Array<number>(totalChunks).fill(-1);
+
+  // Immediately bake ONLY the 9 chunks (3x3 neighborhood) around spawn;
+  // queue the remaining off-screen chunks for progressive idle baking (max 2/frame).
+  const { col: spawnCol, row: spawnRow } = getSpawnChunkCoords(layout);
+  const prioritized = buildPrioritizedChunkOrder(layout);
+  const remaining: number[] = [];
+
+  for (const idx of prioritized) {
+    const c = layout.chunks[idx];
+    const isNearSpawn = Math.abs(c.col - spawnCol) <= 1 && Math.abs(c.row - spawnRow) <= 1;
+    if (isNearSpawn) {
+      bakeChunkAtIndex(layout, idx);
+    } else {
+      remaining.push(idx);
+    }
+  }
+  pendingBakeQueue = remaining;
 }
 
 export function disposePaintedArenaAssets(): void {
   for (const c of chunkCanvases) {
+    if (!c) continue;
     c.width = 0;
     c.height = 0;
   }
   chunkCanvases = [];
+  chunkBakedVersions = [];
+  pendingBakeQueue = [];
   activeLayoutId = null;
   radialGlowCache.clear();
   surfacePatterns.clear();
@@ -1274,20 +1350,22 @@ export function disposePaintedArenaAssets(): void {
 
 /**
  * Draws ONLY the visible subset of the 36 cached floor chunks (6x6 grid) using viewport culling.
+ * Visible chunks bake immediately on demand; off-screen chunks bake progressively (max 2/frame).
  */
 export function drawPaintedArenaBackdrop(
   ctx: CanvasRenderingContext2D,
   layout: HandcraftedLevelLayout,
   arenaRect: ArenaDrawRect,
 ): void {
+  const totalChunks = layout.chunks.length;
   if (
     activeLayoutId !== layout.trackId ||
-    chunkCanvases.length !== 36 ||
+    chunkCanvases.length !== totalChunks ||
     bakedDecalVersion !== currentDecalAssetVersion
   ) {
     preparePaintedArena(layout);
   }
-  if (chunkCanvases.length !== 36) return;
+  if (chunkCanvases.length !== totalChunks) return;
 
   const cw = arenaRect.w / ARENA_CHUNK_COLS;
   const ch = arenaRect.h / ARENA_CHUNK_ROWS;
@@ -1302,13 +1380,26 @@ export function drawPaintedArenaBackdrop(
   for (let row = rowStart; row <= rowEnd; row += 1) {
     for (let col = colStart; col <= colEnd; col += 1) {
       const idx = row * ARENA_CHUNK_COLS + col;
-      const chunkCanvas = chunkCanvases[idx];
+      let chunkCanvas = chunkCanvases[idx];
+      if (!chunkCanvas || chunkBakedVersions[idx] !== currentDecalAssetVersion) {
+        chunkCanvas = bakeChunkAtIndex(layout, idx);
+      }
       if (!chunkCanvas) continue;
       const dx = Math.floor(arenaRect.x + col * cw);
       const dy = Math.floor(arenaRect.y + row * ch);
       const dw = Math.ceil(arenaRect.x + (col + 1) * cw) - dx;
       const dh = Math.ceil(arenaRect.y + (row + 1) * ch) - dy;
       ctx.drawImage(chunkCanvas, dx, dy, dw, dh);
+    }
+  }
+
+  // Progressively bake up to 2 off-screen chunks per animation frame so mobile never hitches
+  let offscreenBaked = 0;
+  while (pendingBakeQueue.length > 0 && offscreenBaked < MAX_OFFSCREEN_CHUNKS_PER_FRAME) {
+    const nextIdx = pendingBakeQueue.shift()!;
+    if (!chunkCanvases[nextIdx] || chunkBakedVersions[nextIdx] !== currentDecalAssetVersion) {
+      bakeChunkAtIndex(layout, nextIdx);
+      offscreenBaked += 1;
     }
   }
 }
