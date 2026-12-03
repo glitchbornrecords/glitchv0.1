@@ -6970,6 +6970,7 @@ export class GameSimulation {
       beatWave,
       toScreen,
       worldPx,
+      this.track.trackId,
     );
 
     if (isPaintedClifftop) {

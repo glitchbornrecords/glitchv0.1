@@ -31,6 +31,7 @@ import {
   isPointInsidePolygon,
 } from '../data/levelLayouts';
 import { getVhsProfileForTrack } from '../data/episodes';
+import { getBiomeRenderPack } from '../data/biomePacks';
 import { extractKeyedSpriteCell } from './SpriteKeyer';
 import freshSurfacesV5Url from '../assets/images/fresh_sanctuary_surfaces_v5_1796270057268.jpg';
 import freshMasonryDecalsV5Url from '../assets/images/fresh_sanctuary_masonry_decals_v5_1796270058316.jpg';
@@ -1905,6 +1906,7 @@ export function drawPaintedArenaDynamicOverlay(
   beatWave: number,
   toScreen?: (wx: number, wy: number) => { x: number; y: number },
   worldPx = 38,
+  activeTrackId?: string,
 ): void {
   if (!toScreen) return;
   const unitY = worldPx * ISO_PITCH;
@@ -2015,21 +2017,98 @@ export function drawPaintedArenaDynamicOverlay(
     ctx.fillRect(0, 0, viewW, viewH);
 
     // Subtle analog cassette-accent atmosphere pulse near the arena horizon
+    const effectiveTrackId = activeTrackId || layout.trackId;
+    const biomePack = getBiomeRenderPack(effectiveTrackId);
+    const activeVhs = getVhsProfileForTrack(effectiveTrackId);
+
+    // 1. Hades-style calm floor readability wash (keeps silhouettes & neon attacks razor-sharp)
+    ctx.fillStyle = biomePack.floorReadabilityWash;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // 2. Darkest Dungeon heavy-ink edge vignette carving dramatic mood around the viewport
+    const vigGrad = ctx.createRadialGradient(
+      viewW * 0.5,
+      viewH * 0.48,
+      Math.min(viewW, viewH) * 0.28,
+      viewW * 0.5,
+      viewH * 0.5,
+      Math.max(viewW, viewH) * 0.72,
+    );
+    vigGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vigGrad.addColorStop(0.72, 'rgba(5, 4, 10, 0.22)');
+    vigGrad.addColorStop(1, biomePack.inkVignetteColor);
+    ctx.globalAlpha = biomePack.inkVignetteStrength;
+    ctx.fillStyle = vigGrad;
+    ctx.fillRect(0, 0, viewW, viewH);
+    ctx.globalAlpha = 1;
+
+    // 3. Per-biome animated GlitchBorn weather / atmospheric particles (zero-allocation)
+    ctx.save();
+    if (biomePack.weatherKind === 'storm_rain') {
+      ctx.strokeStyle = biomePack.weatherPrimary;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      for (let i = 0; i < biomePack.weatherCount; i += 1) {
+        const seed = i * 97.13;
+        const rx = ((seed * 31.7 + simTime * 210) % (viewW + 120)) - 60;
+        const ry = ((seed * 19.3 + simTime * 680) % (viewH + 100)) - 50;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 9, ry + 26);
+      }
+      ctx.stroke();
+    } else if (biomePack.weatherKind === 'nursery_mist') {
+      for (let i = 0; i < biomePack.weatherCount; i += 1) {
+        const seed = i * 53.7;
+        const mx = ((seed * 41.3 + simTime * (14 + (i % 4) * 6)) % (viewW + 180)) - 90;
+        const my = viewH * (0.12 + ((i * 0.19) % 0.82)) + Math.sin(simTime * 0.9 + seed) * 14;
+        const mr = 46 + (i % 4) * 22;
+        ctx.fillStyle = i % 2 === 0 ? biomePack.weatherPrimary : biomePack.weatherSecondary;
+        ctx.beginPath();
+        ctx.arc(mx, my, mr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (biomePack.weatherKind === 'emerald_lightning') {
+      for (let i = 0; i < biomePack.weatherCount; i += 1) {
+        const seed = i * 71.9;
+        const sx = ((seed * 29.1 + Math.sin(simTime * 2.2 + seed) * 32) % viewW + viewW) % viewW;
+        const sy = viewH - (((seed * 43.7 + simTime * (55 + (i % 5) * 18)) % (viewH + 40)));
+        const r = 1.6 + (i % 3) * 0.9;
+        ctx.globalAlpha = 0.55 + beatWave * 0.35;
+        ctx.fillStyle = i % 4 === 0 ? biomePack.weatherSecondary : biomePack.weatherPrimary;
+        ctx.fillRect(sx, sy, r * 1.4, r * 2.4);
+      }
+    } else {
+      // ash_embers (Feed King & default)
+      for (let i = 0; i < biomePack.weatherCount; i += 1) {
+        const seed = i * 61.3;
+        const ex = ((seed * 37.9 + Math.sin(simTime * 1.4 + seed) * 28) % viewW + viewW) % viewW;
+        const ey = viewH - (((seed * 27.1 + simTime * (34 + (i % 4) * 12)) % (viewH + 30)));
+        const r = 1.4 + (i % 3) * 0.8;
+        ctx.globalAlpha = 0.45 + 0.4 * Math.sin(simTime * 4.2 + seed);
+        ctx.fillStyle = i % 3 === 0 ? biomePack.weatherSecondary : biomePack.weatherPrimary;
+        ctx.beginPath();
+        ctx.arc(ex, ey, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // 4. Beat-synced horizon VHS cassette-accent glow
     ctx.globalCompositeOperation = 'screen';
-    const accentGlowKey = `vhs_tape_grade_${layout.trackId}`;
+    const accentGlowKey = `vhs_tape_grade_${effectiveTrackId}`;
     drawCachedGlow(
       ctx,
       accentGlowKey,
       [
-        [0, `${vhsProfile.cassetteAccent}36`],
-        [0.55, `${vhsProfile.rgbSplitSecondary}14`],
+        [0, `${activeVhs.cassetteAccent}36`],
+        [0.55, `${activeVhs.rgbSplitSecondary}14`],
         [1, 'rgba(0, 0, 0, 0)'],
       ],
       viewW * 0.5,
       viewH * 0.14,
       viewW * 0.62,
       viewH * 0.34,
-      0.16 + beatWave * 0.04,
+      0.14 + beatWave * biomePack.beatPulseAlpha,
     );
     ctx.restore();
   }
