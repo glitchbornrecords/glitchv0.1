@@ -165,19 +165,19 @@ function bakeFeatheredQuad(
 
   octx.drawImage(img, sx, sy, sw, sh, 0, 0, tileSize, tileSize);
 
-  // Soft radial edge feather mask (100% opaque across core, smoothly dissolving to 0 at edges)
+  // Crisp Grim Ink-Comic radial edge mask (100% sharp across the comic silhouette, gentle dissolve only at outer border)
   octx.globalCompositeOperation = 'destination-in';
   const mask = octx.createRadialGradient(
     tileSize * 0.5,
     tileSize * 0.5,
-    tileSize * 0.28,
+    tileSize * 0.40,
     tileSize * 0.5,
     tileSize * 0.5,
-    tileSize * 0.495,
+    tileSize * 0.498,
   );
   mask.addColorStop(0, 'rgba(255,255,255,1)');
-  mask.addColorStop(0.68, 'rgba(255,255,255,0.96)');
-  mask.addColorStop(0.88, 'rgba(255,255,255,0.42)');
+  mask.addColorStop(0.76, 'rgba(255,255,255,0.98)');
+  mask.addColorStop(0.92, 'rgba(255,255,255,0.45)');
   mask.addColorStop(1, 'rgba(255,255,255,0)');
   octx.fillStyle = mask;
   octx.fillRect(0, 0, tileSize, tileSize);
@@ -191,7 +191,7 @@ function ensurePlatesPreloaded(): void {
     if (!plateCache[key]) {
       const img = new Image();
       const entry: CachedPlateEntry = { img, ready: false, quads: [null, null, null, null] };
-      const padFrac = key === 'pickups' ? 0.08 : 0.06;
+      const padFrac = key === 'pickups' ? 0.03 : 0.025;
       img.onload = () => {
         entry.quads = [
           bakeFeatheredQuad(img, 0, padFrac),
@@ -453,7 +453,13 @@ function bakeEnemyProjectileCoreStamp(): HTMLCanvasElement | null {
   octx.arc(cx, cy, 10.5, 0, Math.PI * 2);
   octx.fill();
 
-  // 4. Razor-sharp hot amber-crimson danger rim stroke around the dark core
+  // 4. Grim Ink-Comic bold dark outline + razor-sharp hot amber-crimson danger rim stroke
+  octx.strokeStyle = '#09090D';
+  octx.lineWidth = 4.6;
+  octx.beginPath();
+  octx.arc(cx, cy, 12.2, 0, Math.PI * 2);
+  octx.stroke();
+
   octx.strokeStyle = '#FDE047';
   octx.lineWidth = 2.4;
   octx.beginPath();
@@ -461,9 +467,9 @@ function bakeEnemyProjectileCoreStamp(): HTMLCanvasElement | null {
   octx.stroke();
 
   octx.strokeStyle = '#FF2A4B';
-  octx.lineWidth = 1.6;
+  octx.lineWidth = 1.8;
   octx.beginPath();
-  octx.arc(cx, cy, 13.4, 0, Math.PI * 2);
+  octx.arc(cx, cy, 13.8, 0, Math.PI * 2);
   octx.stroke();
 
   // 5. Tiny hot crimson-white danger eye glint inside the dark core
@@ -1251,11 +1257,9 @@ export function drawVfxAnimated(
     } else {
       drawSpriteQuad(ctx, 'core', 2, -10, -thick * 0.5, distPx + 20, thick, alpha * 0.98);
     }
-    // Crisp jagged high-voltage comic lightning core for GlitchArc chains
+    // Crisp jagged high-voltage Grim Ink-Comic lightning core for GlitchArc chains
     if (v.skillKey === 'GlitchArc') {
-      ctx.globalAlpha = alpha * 0.92;
-      ctx.strokeStyle = '#E0F2FE';
-      ctx.lineWidth = 2.4;
+      ctx.globalAlpha = alpha * 0.96;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       const segs = 5;
@@ -1265,6 +1269,15 @@ export function drawVfxAnimated(
         ctx.lineTo(fx, fy);
       }
       ctx.lineTo(distPx, 0);
+      ctx.lineJoin = 'miter';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 5.2;
+      ctx.stroke();
+      ctx.strokeStyle = '#22E5FF';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
     ctx.restore();
@@ -1391,13 +1404,16 @@ export function drawVfxAnimated(
         drawSpriteQuad(ctx, 'novas', 3, -slashW * 0.14, -slashH * 0.42, slashW * 0.92, slashH * 0.84, alpha * 0.48);
       }
 
-      // Unified Gothic Ink-Gold Crescent Rim Accent on every melee cleave
+      // Unified Grim Ink-Comic Crescent Rim Accent on every melee cleave
       ctx.save();
-      ctx.globalAlpha = alpha * 0.72;
-      ctx.strokeStyle = tags?.crimsonOverdrive ? '#FDE68A' : '#FB7185';
-      ctx.lineWidth = isWide ? 2.4 : 1.8;
+      ctx.globalAlpha = alpha * 0.84;
       ctx.beginPath();
       ctx.arc(0, 0, rad * 0.94 * momScale, -v.arc * 0.44, v.arc * 0.44);
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = isWide ? 5.0 : 4.0;
+      ctx.stroke();
+      ctx.strokeStyle = tags?.crimsonOverdrive ? '#FDE68A' : '#FB7185';
+      ctx.lineWidth = isWide ? 2.4 : 1.8;
       ctx.stroke();
       ctx.restore();
     }
@@ -1524,6 +1540,10 @@ export function drawVfxAnimated(
     ctx.lineTo(-arm, 0);
     ctx.lineTo(-thin, -thin);
     ctx.closePath();
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'miter';
+    ctx.stroke();
     ctx.fill();
     ctx.restore();
   } else if (v.kind === 'edgeRift') {
