@@ -1133,6 +1133,178 @@ export const HANDCRAFTED_LEVELS: Record<string, HandcraftedLevelLayout> = {
     cliffRimGlow: 'rgba(147, 197, 253, 0.28)',
     runeAccent: '#C084FC',
   },
+
+  // =========================================================================
+  // ARCHIVE 03: CURSERY RHYMEZ — POSSESSED DOLLHOUSE & NURSERY ATTIC
+  // Organic scalloped Victorian dollhouse floorplan driven directly by lyrics:
+  // Giant Music-Box Crib Island, Humpty's Cracked Wall, Cuckoo Clock Tower,
+  // Scattered Alphabet Blocks, and North Glowing Toybox Extraction Archway.
+  // =========================================================================
+  track_03_cursery_rhymez: {
+    trackId: 'track_03_cursery_rhymez',
+    arenaName: 'Possessed Dollhouse & Nursery Attic',
+    renderMode: 'painted_clifftop',
+    biomeTheme: 'feed_king',
+    maxRadius: 50,
+    spawnPoint: { x: 0.0, y: 21.0 },
+    landscapeWorldW: ARENA_WORLD_W,
+    landscapeWorldH: ARENA_WORLD_H,
+    boundaryPolygon: [
+      { x: -16, y: -28 },
+      { x: 16, y: -28 },
+      { x: 34, y: -20 },
+      { x: 43, y: -6 },
+      { x: 41, y: 12 },
+      { x: 30, y: 26 },
+      { x: 12, y: 29 },
+      { x: -12, y: 29 },
+      { x: -30, y: 26 },
+      { x: -41, y: 12 },
+      { x: -43, y: -6 },
+      { x: -34, y: -20 },
+    ],
+    rooms: [
+      { id: 'nursery_south', name: 'Toybox Entry Rug', cx: 0, cy: 20, safeRadius: 8.5, neighbors: ['crib_ring_west', 'crib_ring_east'] },
+      { id: 'crib_ring_west', name: "Humpty's Cracked Wall", cx: -24, cy: 2, safeRadius: 8.5, neighbors: ['nursery_south', 'attic_north'] },
+      { id: 'crib_ring_east', name: 'Cuckoo Clock Landing', cx: 24, cy: 2, safeRadius: 8.5, neighbors: ['nursery_south', 'attic_north'] },
+      { id: 'attic_north', name: 'Glowing Toybox Rift', cx: 0, cy: -17, safeRadius: 8.5, neighbors: ['crib_ring_west', 'crib_ring_east'] },
+    ],
+    obstacles: [
+      // Central Giant Music-Box Crib Island (circular 360-degree kiting hub)
+      { id: 'dh_crib_island', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 1.0, halfW: 5.2, halfH: 5.2, radius: 5.2, heightUnits: 4.2, blocksProjectiles: true, blocksMovement: true },
+      // West: Humpty's Cracked Brick Nursery Wall segments (with wide navigable breach)
+      { id: 'dh_humpty_wall_n', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: -10.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
+      { id: 'dh_humpty_wall_s', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: 12.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
+      // East: Giant Cuckoo Clock Tower & Scattered Alphabet Blocks
+      { id: 'dh_cuckoo_clock', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'circle', x: 25.5, y: -5.5, halfW: 3.4, halfH: 3.4, radius: 3.4, heightUnits: 6.8, blocksProjectiles: true, blocksMovement: true },
+      { id: 'dh_alpha_block_1', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: 21.5, y: 11.5, halfW: 2.6, halfH: 2.6, heightUnits: 3.2, blocksProjectiles: true, blocksMovement: true },
+      { id: 'dh_alpha_block_2', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: -16.5, y: -17.5, halfW: 2.4, halfH: 2.4, heightUnits: 3.0, blocksProjectiles: true, blocksMovement: true },
+    ],
+    riverZones: [],
+    bridgeSpans: [],
+    chunks: buildArenaChunks(
+      [
+        { id: 'dh_crib_island', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 1.0, halfW: 5.2, halfH: 5.2, radius: 5.2, heightUnits: 4.2, blocksProjectiles: true, blocksMovement: true },
+        { id: 'dh_humpty_wall_n', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: -10.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
+        { id: 'dh_humpty_wall_s', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: 12.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
+        { id: 'dh_cuckoo_clock', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'circle', x: 25.5, y: -5.5, halfW: 3.4, halfH: 3.4, radius: 3.4, heightUnits: 6.8, blocksProjectiles: true, blocksMovement: true },
+        { id: 'dh_alpha_block_1', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: 21.5, y: 11.5, halfW: 2.6, halfH: 2.6, heightUnits: 3.2, blocksProjectiles: true, blocksMovement: true },
+        { id: 'dh_alpha_block_2', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: -16.5, y: -17.5, halfW: 2.4, halfH: 2.4, heightUnits: 3.0, blocksProjectiles: true, blocksMovement: true },
+      ],
+      [],
+      [],
+    ),
+    extractionArch: {
+      kind: 'stone_arch',
+      anchorX: 0.0,
+      anchorY: -25.0,
+      apertureW: 11.4,
+      apertureH: 10.2,
+      triggerX: 0.0,
+      triggerY: -20.0,
+      label: 'Glowing Toybox Rift',
+    },
+    shrinePads: [
+      { x: -15.0, y: 1.5 },
+      { x: 15.5, y: 1.5 },
+      { x: 0.0, y: 14.5 },
+    ],
+    chestAlcoves: [
+      { x: 0.0, y: 23.0, isBossChest: true },
+      { x: -33.0, y: 1.0 },
+      { x: 34.0, y: 3.5 },
+      { x: 18.0, y: -17.0 },
+    ],
+    abyssInnerColor: '#1B0E2A',
+    abyssOuterColor: '#0A0512',
+    cliffRimGlow: 'rgba(168, 85, 247, 0.34)',
+    runeAccent: '#84CC16',
+  },
+
+  // =========================================================================
+  // ARCHIVE 04: STEEL AND FLESH — SHATTERED PRIMATE LAB -> BROADCAST SPIRE
+  // Sweeping angular cyber-mythic hex-spire platform driven directly by lyrics:
+  // West Shattered Primate Cages ("No more cages"), Center Molten Dragon-Core
+  // Broadcast Spire, East Da Brig's Hovering Psychonaut Saucer Console.
+  // =========================================================================
+  track_04_steel_and_flesh: {
+    trackId: 'track_04_steel_and_flesh',
+    arenaName: 'Cyber-Forge & Broadcast Voice Spire',
+    renderMode: 'painted_clifftop',
+    biomeTheme: 'feed_king',
+    maxRadius: 51,
+    spawnPoint: { x: 0.0, y: 22.0 },
+    landscapeWorldW: ARENA_WORLD_W,
+    landscapeWorldH: ARENA_WORLD_H,
+    boundaryPolygon: [
+      { x: -18, y: -28 },
+      { x: 18, y: -28 },
+      { x: 40, y: -14 },
+      { x: 44, y: 0 },
+      { x: 40, y: 16 },
+      { x: 20, y: 29 },
+      { x: -20, y: 29 },
+      { x: -40, y: 16 },
+      { x: -44, y: 0 },
+      { x: -40, y: -14 },
+    ],
+    rooms: [
+      { id: 'steel_south_deck', name: 'Steel Floor Entry', cx: 0, cy: 20, safeRadius: 8.5, neighbors: ['west_cages', 'east_psychonaut'] },
+      { id: 'west_cages', name: 'Shattered Primate Cages', cx: -26, cy: 0, safeRadius: 8.5, neighbors: ['steel_south_deck', 'north_spire_gate'] },
+      { id: 'east_psychonaut', name: "Da Brig's Psychonaut Pad", cx: 26, cy: 0, safeRadius: 8.5, neighbors: ['steel_south_deck', 'north_spire_gate'] },
+      { id: 'north_spire_gate', name: 'Broadcast Voice Gate', cx: 0, cy: -18, safeRadius: 8.5, neighbors: ['west_cages', 'east_psychonaut'] },
+    ],
+    obstacles: [
+      // Center: Molten Dragon-Core Broadcast Spire (360-degree kiting centerpiece)
+      { id: 'sf_dragon_spire', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 0.0, halfW: 4.8, halfH: 4.8, radius: 4.8, heightUnits: 7.5, blocksProjectiles: true, blocksMovement: true },
+      // West: Shattered Primate Containment Cages
+      { id: 'sf_cage_nw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: -9.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
+      { id: 'sf_cage_sw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: 10.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
+      // East: Da Brig's Psychonaut Hover-Console & Frequency Pylons
+      { id: 'sf_dabrig_console', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 25.5, y: 0.0, halfW: 4.0, halfH: 4.0, radius: 4.0, heightUnits: 5.2, blocksProjectiles: true, blocksMovement: true },
+      { id: 'sf_conduit_ne', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: -15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
+      { id: 'sf_conduit_se', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: 15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
+    ],
+    riverZones: [],
+    bridgeSpans: [],
+    chunks: buildArenaChunks(
+      [
+        { id: 'sf_dragon_spire', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 0.0, halfW: 4.8, halfH: 4.8, radius: 4.8, heightUnits: 7.5, blocksProjectiles: true, blocksMovement: true },
+        { id: 'sf_cage_nw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: -9.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
+        { id: 'sf_cage_sw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: 10.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
+        { id: 'sf_dabrig_console', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 25.5, y: 0.0, halfW: 4.0, halfH: 4.0, radius: 4.0, heightUnits: 5.2, blocksProjectiles: true, blocksMovement: true },
+        { id: 'sf_conduit_ne', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: -15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
+        { id: 'sf_conduit_se', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: 15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
+      ],
+      [],
+      [],
+    ),
+    extractionArch: {
+      kind: 'stone_arch',
+      anchorX: 0.0,
+      anchorY: -25.0,
+      apertureW: 11.8,
+      apertureH: 10.5,
+      triggerX: 0.0,
+      triggerY: -20.0,
+      label: 'Broadcast Voice Spire Gate',
+    },
+    shrinePads: [
+      { x: -14.5, y: 0.0 },
+      { x: 14.5, y: 0.0 },
+      { x: 0.0, y: 14.0 },
+    ],
+    chestAlcoves: [
+      { x: 0.0, y: 23.5, isBossChest: true },
+      { x: -35.5, y: 0.0 },
+      { x: 35.5, y: 0.0 },
+      { x: -16.5, y: -16.0 },
+    ],
+    abyssInnerColor: '#0A2214',
+    abyssOuterColor: '#030C07',
+    cliffRimGlow: 'rgba(34, 197, 94, 0.36)',
+    runeAccent: '#22C55E',
+  },
 };
 
 export function getLevelLayout(trackId: string): HandcraftedLevelLayout {

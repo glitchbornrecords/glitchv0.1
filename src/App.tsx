@@ -54,6 +54,7 @@ import { computeBackpackSnapshot, sanitizeBackpackGrid } from './engine/Backpack
 import { AudioConductor } from './engine/AudioConductor';
 import { disposeCombatVfx } from './engine/CombatVfxRenderer';
 import { GameSimulation } from './engine/GameSimulation';
+import { ThreeWorldRenderer } from './engine/ThreeWorldRenderer';
 import { TouchStickController } from './engine/TouchStickController';
 import { Camp25DView } from './components/Camp25DView';
 import { LilbotDialogueOverlay } from './components/LilbotDialogueOverlay';
@@ -506,6 +507,8 @@ export default function App() {
   } | null>(null);
 
   const arenaCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const arena3dCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const threeRendererRef = useRef<ThreeWorldRenderer | null>(null);
   const arenaStickRef = useRef<TouchStickController>(new TouchStickController());
   const arenaStickBaseRef = useRef<HTMLDivElement | null>(null);
   const arenaStickKnobRef = useRef<HTMLDivElement | null>(null);
@@ -1143,9 +1146,13 @@ export default function App() {
           }
           const ctx = canvas.getContext('2d');
           if (ctx) {
+            const canvas3d = arena3dCanvasRef.current;
+            if (canvas3d && !threeRendererRef.current) {
+              threeRendererRef.current = new ThreeWorldRenderer(canvas3d);
+            }
             ctx.save();
             ctx.scale(dpr, dpr);
-            sim.render(ctx, cssW, cssH);
+            sim.render(ctx, cssW, cssH, threeRendererRef.current);
             ctx.restore();
           }
         }
@@ -1645,6 +1652,10 @@ export default function App() {
       patchProfile({ tutorialPhase: 'lilbot_wakeup' });
     }
     simRef.current?.stopRun();
+    if (threeRendererRef.current) {
+      threeRendererRef.current.dispose();
+      threeRendererRef.current = null;
+    }
     if (arenaCanvasRef.current) {
       arenaCanvasRef.current.width = 0;
       arenaCanvasRef.current.height = 0;
@@ -1712,6 +1723,10 @@ export default function App() {
           />
         ) : (
           <div className="relative h-full w-full">
+            <canvas
+              ref={arena3dCanvasRef}
+              className="pointer-events-none absolute inset-0 block h-full w-full"
+            />
             <canvas
               ref={arenaCanvasRef}
               onPointerDown={handleArenaPointerDown}

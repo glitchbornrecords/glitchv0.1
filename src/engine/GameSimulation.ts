@@ -64,6 +64,7 @@ import {
   resolvePolygonBoundaryCollision,
 } from '../data/levelLayouts';
 import { AudioConductor } from './AudioConductor';
+import type { ThreeWorldRenderer } from './ThreeWorldRenderer';
 import { computeBuildTotals } from './BuildTotalsCalculator';
 import {
   getGothicUnitSprite,
@@ -6908,11 +6909,14 @@ export class GameSimulation {
     ctx.globalAlpha = prevAlpha;
   }
 
-  // === DARK-COMIC NOIR OPEN-CIRCLE CANVAS RENDERER ===
-  render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  // === REAL-TIME 3D TOON-SHADED WEBGL UNDERLAY + DARK-COMIC 2D SPRITE/VFX LAYER ===
+  render(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    threeRenderer?: ThreeWorldRenderer | null,
+  ): void {
     ctx.save();
-    ctx.fillStyle = '#05070A';
-    ctx.fillRect(0, 0, width, height);
 
     const sx = this.shakeTimer > 0 ? (Math.random() - 0.5) * this.shakeMag * 2 : 0;
     const sy = this.shakeTimer > 0 ? (Math.random() - 0.5) * this.shakeMag * 2 : 0;
@@ -6948,21 +6952,51 @@ export class GameSimulation {
       y: camY + wy * worldPx * ISO_PITCH,
     });
 
-    // Beat-synced musical energy pulse driven directly by songTime (140 BPM Feed King / 108 BPM Fateful)
+    // Beat-synced musical energy pulse driven directly by songTime
     const bpm = this.track?.bpm ?? 140;
     const beatTime = this.bossLockActive ? this.audio.getTrackTime().time : this.songTime;
     const beatWave = 0.5 + 0.5 * Math.sin((beatTime * bpm * Math.PI) / 30);
-    const isFateful = this.track?.trackId === 'track_02_fateful';
+    const songProgress = Math.max(
+      0,
+      Math.min(1, this.songTime / Math.max(1, this.track?.durationSec ?? 120)),
+    );
+    const bossActive = this.bossLockActive || this.enemies.some((en) => en.isBoss);
 
-    // 1. UNIFIED 36-CHUNK PROCEDURAL 2.5D ARENA + STANDALONE GROUND LAYERS (River, Bridges, MRI Pit)
-    const lTopLeft = toScreen(-landscapeW * 0.5, -landscapeH * 0.5);
-    const lBottomRight = toScreen(landscapeW * 0.5, landscapeH * 0.5);
-    const lW = lBottomRight.x - lTopLeft.x;
-    const lH = lBottomRight.y - lTopLeft.y;
-    const arenaRect = { x: lTopLeft.x, y: lTopLeft.y, w: lW, h: lH };
+    // 1. REAL-TIME 3D TOON-SHADED WEBGL WORLD UNDERLAY (automatic 2D fallback if WebGL unavailable)
+    const drew3D = Boolean(
+      threeRenderer?.renderFrame(
+        this.currentLayout,
+        this.track.trackId,
+        width,
+        height,
+        camTargetX,
+        camTargetY,
+        worldPx,
+        sx,
+        sy,
+        this.simTime,
+        beatWave,
+        songProgress,
+        bossActive,
+      ),
+    );
 
-    drawPaintedArenaBackdrop(ctx, this.currentLayout, arenaRect);
-    drawStandaloneGroundLayers(ctx, this.currentLayout, toScreen, worldPx, this.simTime, beatWave);
+    if (drew3D) {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = '#05070A';
+      ctx.fillRect(0, 0, width, height);
+      const lTopLeft = toScreen(-landscapeW * 0.5, -landscapeH * 0.5);
+      const lBottomRight = toScreen(landscapeW * 0.5, landscapeH * 0.5);
+      const arenaRect = {
+        x: lTopLeft.x,
+        y: lTopLeft.y,
+        w: lBottomRight.x - lTopLeft.x,
+        h: lBottomRight.y - lTopLeft.y,
+      };
+      drawPaintedArenaBackdrop(ctx, this.currentLayout, arenaRect);
+      drawStandaloneGroundLayers(ctx, this.currentLayout, toScreen, worldPx, this.simTime, beatWave);
+    }
     drawPaintedArenaDynamicOverlay(
       ctx,
       this.currentLayout,
