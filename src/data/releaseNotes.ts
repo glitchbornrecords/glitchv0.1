@@ -20,6 +20,7 @@ export const RELEASE_NOTES: ReleaseNoteEntry[] = [
     title: 'Cursed VHS Broadcast, 36-Chunk Arenas & Stationary Tap-Anchor Controls',
     status: 'Current Build',
     highlights: [
+      'Added the Feed King Training Broadcast cold-open and Lilbot Wake-Up progressive Sanctuary unlock tutorial ("Oh, hey dipshit, you\'re finally awake.") with live movement, MP economy, On-Beat Boost, and extraction guidance.',
       'Introduced the Cursed VHS Broadcast presentation layer with per-tape chromatic profiles (TAPE 01 // CH-01 Feed King, TAPE 02 // CH-02 Fateful, plus encrypted TAPE 03 // CH-03 teaser), live beat-synced Boost Beat-Ring pulse, tracking burst telemetry, and configurable Full / Reduced / Off VHS FX modes.',
       'Upgraded arenas to modular 36-chunk streaming layouts and added the plug-and-play Episode Tape Manifest (5-plate pipeline spec) for dropping future genres directly into the VHS broadcast rack.',
       'Added Stationary Tap-Anchor (Fixed) and Dynamic thumbstick steering modes in Settings for crisp, drift-free mobile and touch navigation.',

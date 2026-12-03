@@ -439,6 +439,16 @@ export interface BatchClaimSummary {
   abilitiesUnlocked: string[];
 }
 
+export type TutorialPhase = 'cold_open' | 'lilbot_wakeup' | 'complete';
+
+export type SanctuaryFeatureKey =
+  | 'satchel'
+  | 'constellation'
+  | 'lexicon'
+  | 'bounties'
+  | 'forge'
+  | 'portal';
+
 export interface PlayerProfile {
   schemaVersion: number;
   overallLevel: number;
@@ -482,6 +492,8 @@ export interface PlayerProfile {
   equippedHeroSkin?: string;
   equippedBotSkin?: string;
   unlockedSkins?: string[];
+  tutorialPhase?: TutorialPhase;
+  unlockedSanctuaryFeatures?: SanctuaryFeatureKey[];
 }
 
 export interface HudSnapshot {
@@ -533,6 +545,9 @@ export interface HudSnapshot {
   vhsBurstIntensity?: number;
   tapeCode?: string;
   channelLabel?: string;
+  isTrainingRun?: boolean;
+  trainingPromptTitle?: string;
+  trainingPromptBody?: string;
   minimap: {
     playerX: number;
     playerY: number;

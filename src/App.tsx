@@ -11,10 +11,12 @@ import {
   PlayerProfile,
   RolledSynergyCard,
   RunState,
+  SanctuaryFeatureKey,
   StarterRuneType,
   VhsFxMode,
   overallXpForLevel,
 } from './data/types';
+import { ALL_SANCTUARY_FEATURES } from './data/tutorialScript';
 import { TRACK_CATALOG } from './data/tracks';
 import { getEpisodeByTrackId } from './data/episodes';
 import { getDefaultUnlockedSkinIds } from './data/skins';
@@ -52,6 +54,7 @@ import { AudioConductor } from './engine/AudioConductor';
 import { GameSimulation } from './engine/GameSimulation';
 import { TouchStickController } from './engine/TouchStickController';
 import { Camp25DView } from './components/Camp25DView';
+import { LilbotDialogueOverlay } from './components/LilbotDialogueOverlay';
 import { StartupLoadingScreen } from './components/StartupLoadingScreen';
 import { GameHud } from './components/GameHud';
 import { BackpackModal } from './components/BackpackModal';
@@ -138,6 +141,8 @@ function createDefaultProfile(): PlayerProfile {
     equippedHeroSkin: 'hero_default',
     equippedBotSkin: 'bot_default',
     unlockedSkins: getDefaultUnlockedSkinIds(),
+    tutorialPhase: 'cold_open',
+    unlockedSanctuaryFeatures: [],
   };
 }
 
@@ -240,6 +245,20 @@ function loadAndMigrateProfile(): PlayerProfile {
     return resetProfile;
   }
 
+  const isLegacyExperienced =
+    (loaded.totalKills ?? 0) > 0 ||
+    (loaded.totalExtractedRuns ?? 0) > 0 ||
+    (loaded.overallLevel ?? 1) > 1;
+  const resolvedTutorialPhase =
+    loaded.tutorialPhase ?? (isLegacyExperienced ? 'complete' : 'cold_open');
+  const resolvedUnlockedFeatures =
+    loaded.tutorialPhase === undefined
+      ? isLegacyExperienced
+        ? [...ALL_SANCTUARY_FEATURES]
+        : []
+      : (loaded.unlockedSanctuaryFeatures ??
+          (resolvedTutorialPhase === 'complete' ? [...ALL_SANCTUARY_FEATURES] : []));
+
   let current: PlayerProfile = {
     ...loaded,
     salvageShards: loaded.salvageShards ?? 0,
@@ -263,8 +282,10 @@ function loadAndMigrateProfile(): PlayerProfile {
     equippedHeroSkin: loaded.equippedHeroSkin ?? 'hero_default',
     equippedBotSkin: loaded.equippedBotSkin ?? 'bot_default',
     unlockedSkins: loaded.unlockedSkins ?? getDefaultUnlockedSkinIds(),
+    tutorialPhase: resolvedTutorialPhase,
+    unlockedSanctuaryFeatures: resolvedUnlockedFeatures,
   };
-  let needsSave = false;
+  let needsSave = loaded.tutorialPhase === undefined;
 
   if (
     !hasOnlyValidGothicItems(current.equippedGrid) ||
@@ -541,6 +562,8 @@ export default function App() {
     const fresh = createDefaultProfile();
     const reset: PlayerProfile = {
       ...fresh,
+      tutorialPhase: 'cold_open',
+      unlockedSanctuaryFeatures: [],
       masterVolume: cur.masterVolume,
       musicVolume: cur.musicVolume,
       sfxVolume: cur.sfxVolume,
@@ -554,6 +577,29 @@ export default function App() {
     updateProfile(reset);
     audioRef.current?.playSfx('click');
   }, [updateProfile]);
+
+  const handleUnlockSanctuaryFeatures = useCallback(
+    (features: SanctuaryFeatureKey[]) => {
+      const cur = profileRef.current;
+      const existing = cur.unlockedSanctuaryFeatures ?? [];
+      const merged = Array.from(new Set<SanctuaryFeatureKey>([...existing, ...features]));
+      if (merged.length !== existing.length) {
+        patchProfile({ unlockedSanctuaryFeatures: merged });
+      }
+    },
+    [patchProfile],
+  );
+
+  const handleCompleteLilbotWakeup = useCallback(() => {
+    patchProfile({
+      tutorialPhase: 'complete',
+      unlockedSanctuaryFeatures: [...ALL_SANCTUARY_FEATURES],
+    });
+  }, [patchProfile]);
+
+  const handleReplayTutorial = useCallback(() => {
+    patchProfile({ tutorialPhase: 'lilbot_wakeup' });
+  }, [patchProfile]);
 
   // Atomic inventory + salvage XP/Shard commit — eliminates stale-ref overwrite & overlap bugs completely!
   const handleApplyInventoryAndGrant = useCallback(
@@ -1102,7 +1148,10 @@ export default function App() {
   const handleStarterPicked = (starter: StarterRuneType) => {
     audioRef.current?.playSfx('click');
     const cur = profileRef.current;
-    const launchTrack = TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0];
+    const launchTrack =
+      cur.tutorialPhase === 'cold_open'
+        ? TRACK_CATALOG[0]
+        : (TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0]);
     const dim = getBackpackGridSize(cur.skillTreeRanks['backpack_size'] ?? 0);
     const { validGrid: cleanGrid } = sanitizeBackpackGrid(cur.equippedGrid, dim.cols, dim.rows);
     const clonedGrid = cleanGrid.map((i) => ({ ...i }));
@@ -1115,10 +1164,16 @@ export default function App() {
     setRunGrid(clonedGrid);
     setRunTray([]);
     const snap = computeBackpackSnapshot(clonedGrid);
-    const simWithVhs = simRef.current as
-      | (GameSimulation & { setVhsFxMode?: (mode: VhsFxMode) => void })
+    const simWithExtensions = simRef.current as
+      | (GameSimulation & {
+          setVhsFxMode?: (mode: VhsFxMode) => void;
+          setTrainingMode?: (enabled: boolean) => void;
+        })
       | null;
-    simWithVhs?.setVhsFxMode?.(launchProfile.vhsFxMode ?? 'full');
+    simWithExtensions?.setVhsFxMode?.(launchProfile.vhsFxMode ?? 'full');
+    simWithExtensions?.setTrainingMode?.(
+      cur.tutorialPhase === 'cold_open' && launchTrack.trackId === 'track_01_feed_king',
+    );
     simRef.current?.startRun(launchTrack, launchProfile, snap, starter, clonedGrid.length);
     setHud(simRef.current?.getHudSnapshot() ?? null);
     setRunState('Running');
@@ -1310,8 +1365,12 @@ export default function App() {
   };
 
   const handleReturnHub = () => {
+    const finishedRun = runStateRef.current === 'Extracted' || runStateRef.current === 'Dead';
     pendingRunSalvageRef.current = { xp: 0, shards: 0 };
     flushPendingCombatStats(true);
+    if (finishedRun && profileRef.current.tutorialPhase === 'cold_open') {
+      patchProfile({ tutorialPhase: 'lilbot_wakeup' });
+    }
     simRef.current?.stopRun();
     if (arenaCanvasRef.current) {
       arenaCanvasRef.current.width = 0;
@@ -1362,6 +1421,7 @@ export default function App() {
             profile={profile}
             onUpdateProfile={updateProfile}
             onResetProfile={handleResetProfile}
+            onReplayTutorial={handleReplayTutorial}
             onApplyInventoryAndGrant={handleApplyInventoryAndGrant}
             onClaimReward={handleClaimReward}
             onClaimAllRewards={handleClaimAllRewards}
@@ -1577,6 +1637,13 @@ export default function App() {
           )}
         </div>
       )}
+
+        <LilbotDialogueOverlay
+          open={!showStartup && runState === 'Hub' && profile.tutorialPhase === 'lilbot_wakeup'}
+          vhsFxMode={profile.vhsFxMode ?? 'full'}
+          onUnlockFeatures={handleUnlockSanctuaryFeatures}
+          onComplete={handleCompleteLilbotWakeup}
+        />
       </div>
     </div>
   );

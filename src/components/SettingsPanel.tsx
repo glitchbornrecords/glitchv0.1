@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RotateCcw, SlidersHorizontal, Tv, Volume2 } from 'lucide-react';
+import { Bot, RotateCcw, SlidersHorizontal, Tv, Volume2 } from 'lucide-react';
 import {
   PlayerProfile,
   ThumbstickSize,
@@ -44,6 +44,8 @@ export interface SettingsPanelProps {
   onResetProfile?: () => void;
   /** Called right after a confirmed save reset (e.g. to close the modal) */
   onAfterReset?: () => void;
+  /** Optional 1-tap handler to replay Lilbot's Sanctuary wake-up dialogue */
+  onReplayTutorial?: () => void;
   /** Optional footer slot (e.g. "Back to Pause Menu" button in PauseModal) */
   footer?: React.ReactNode;
 }
@@ -61,6 +63,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onChangeSettings,
   onResetProfile,
   onAfterReset,
+  onReplayTutorial,
   footer,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
@@ -302,31 +305,43 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
       </div>
 
-      {/* OPTIONAL 2-TAP FRESH LEVEL-1 PLAYTHROUGH RESET */}
-      {onResetProfile && (
-        <div className="border-t border-white/[0.06] pt-3">
-          <button
-            type="button"
-            onClick={() => {
-              if (!confirmReset) {
-                setConfirmReset(true);
-              } else {
-                onResetProfile();
-                setConfirmReset(false);
-                onAfterReset?.();
-              }
-            }}
-            className={`flex min-h-[44px] w-full items-center justify-center gap-2 text-xs font-bold cursor-pointer ${
-              confirmReset ? 'stone-button-crimson text-white' : 'stone-button text-[#FDA4AF]'
-            }`}
-          >
-            <RotateCcw className="h-4 w-4" />
-            <span>
-              {confirmReset
-                ? 'Tap Again to Wipe Save to Level 1'
-                : 'Reset Progress to Level 1'}
-            </span>
-          </button>
+      {/* OPTIONAL REPLAY TUTORIAL & 2-TAP FRESH LEVEL-1 PLAYTHROUGH RESET */}
+      {(onReplayTutorial || onResetProfile) && (
+        <div className="space-y-2 border-t border-white/[0.06] pt-3">
+          {onReplayTutorial && (
+            <button
+              type="button"
+              onClick={onReplayTutorial}
+              className="stone-button flex min-h-[40px] w-full items-center justify-center gap-2 text-xs font-bold text-[#D8B4FE] cursor-pointer"
+            >
+              <Bot className="h-4 w-4 text-[#C084FC]" />
+              <span>Replay Lilbot Wake-Up</span>
+            </button>
+          )}
+          {onResetProfile && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!confirmReset) {
+                  setConfirmReset(true);
+                } else {
+                  onResetProfile();
+                  setConfirmReset(false);
+                  onAfterReset?.();
+                }
+              }}
+              className={`flex min-h-[44px] w-full items-center justify-center gap-2 text-xs font-bold cursor-pointer ${
+                confirmReset ? 'stone-button-crimson text-white' : 'stone-button text-[#FDA4AF]'
+              }`}
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>
+                {confirmReset
+                  ? 'Tap Again to Wipe Save to Level 1'
+                  : 'Reset Progress to Level 1'}
+              </span>
+            </button>
+          )}
         </div>
       )}
 

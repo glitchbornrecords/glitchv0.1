@@ -505,6 +505,31 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
         )}
+        {hud.isTrainingRun && hud.trainingPromptTitle && hud.trainingPromptBody && (
+          <div className="pointer-events-none mt-1.5 flex justify-center">
+            <div
+              className="w-full max-w-sm rounded-xl border border-[#A855F7]/35 border-l-[3px] border-l-[#38BDF8] bg-[#0B0814]/92 px-3 py-1.5 text-left shadow-[0_8px_22px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(243,232,255,0.1)]"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-[11px] font-bold tracking-wide text-[#F5ECFF]">
+                  {hud.trainingPromptTitle}
+                </span>
+                <span className="vhs-osd-font inline-flex shrink-0 items-center gap-1 rounded bg-[#161026] px-1.5 py-0.5 text-[8.5px] font-bold tracking-wider text-[#7DD3FC] border border-[#38BDF8]/25">
+                  <span
+                    className="inline-block h-1.5 w-1.5 rounded-full bg-[#38BDF8] shadow-[0_0_6px_#38BDF8]"
+                    aria-hidden="true"
+                  />
+                  TAPE 01 TRAINING
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] leading-snug text-[#D6CEEA]">
+                {hud.trainingPromptBody}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Thumbstick is rendered via GPU-composited zero-render layer in App.tsx */}

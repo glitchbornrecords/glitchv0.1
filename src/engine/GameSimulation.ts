@@ -21,6 +21,7 @@ import {
   VhsFxMode,
 } from '../data/types';
 import { getEpisodeByTrackId } from '../data/episodes';
+import { TRAINING_FEED_KING_STEPS } from '../data/tutorialScript';
 import { getSkinById } from '../data/skins';
 import {
   ACTIVE_BOOSTS,
@@ -397,6 +398,13 @@ export class GameSimulation {
   private afkBarrageCooldown = 0;
   private afkHazards: AfkHazardSigil[] = [];
 
+  // Cold-open Feed King training state
+  private isTrainingRun = false;
+  private trainingStepIndex = 0;
+  private trainingStepElapsed = 0;
+  private trainingDistanceMoved = 0;
+  private trainingBoostCast = false;
+
   // Combat & Skills state
   private starter: StarterRuneType = 'GlitchBolt';
   private lockedOutStarter: StarterRuneType = 'PhysicalStab';
@@ -658,6 +666,10 @@ export class GameSimulation {
     this.vhsFx.setMode(mode);
   }
 
+  public setTrainingMode(enabled: boolean): void {
+    this.isTrainingRun = enabled;
+  }
+
   public triggerVhsBurst(
     intensity: number,
     durationSec: number,
@@ -729,6 +741,10 @@ export class GameSimulation {
     this.xp = 0;
     this.songTime = 0;
     this.songDuration = track.durationSec;
+    this.trainingStepIndex = 0;
+    this.trainingStepElapsed = 0;
+    this.trainingDistanceMoved = 0;
+    this.trainingBoostCast = false;
     this.xpToNext = this.xpRequiredForLevel(1);
     this.pendingLevelUpQueue = [];
     this.activeDraftLevel = 2;
@@ -1767,6 +1783,9 @@ export class GameSimulation {
     this.triggerShake(isOnBeat ? 9 : 7, 0.24);
     this.triggerVhsBurst(isOnBeat ? 1.0 : 0.75, 0.2, 'boost');
     this.callbacks.onTacticalEvent?.('boost_cast');
+    if (this.isTrainingRun && this.trainingStepIndex === 2) {
+      this.trainingBoostCast = true;
+    }
     this.pushCombatLog(
       isOnBeat
         ? `ON-BEAT! ${ACTIVE_BOOSTS[this.equippedBoost].name} (+25% Power, -${cost} MP)`
@@ -2421,8 +2440,13 @@ export class GameSimulation {
     if (this.reflexSurgeTimer > 0) spd *= 1.25;
 
     if (Math.hypot(this.moveX, this.moveY) > 0.05) {
-      this.px += this.moveX * spd * dt;
-      this.py += this.moveY * spd * dt;
+      const moveDx = this.moveX * spd * dt;
+      const moveDy = this.moveY * spd * dt;
+      this.px += moveDx;
+      this.py += moveDy;
+      if (this.isTrainingRun) {
+        this.trainingDistanceMoved += Math.hypot(moveDx, moveDy);
+      }
       this.aimX = this.moveX;
       this.aimY = this.moveY;
       this.walkPhase += dt * 11;
@@ -2458,6 +2482,7 @@ export class GameSimulation {
     }
     this.resolvePlayerBounds();
     this.updateFogOfWar(dt);
+    this.updateTrainingProgression(dt);
 
     // Companion Lilbot orbit + helper spark
     this.blueBotAngle += dt * 1.75;
@@ -2936,8 +2961,12 @@ export class GameSimulation {
     const prog = Math.min(1, this.songTime / Math.max(1, this.songDuration));
     const totalProg = Math.max(0, this.loopNumber - 1) + prog;
     const bossPresenceMult = isMainBoss ? 1.32 : def.isBoss ? 1.15 : 1;
+    const isOpeningTrainingChaff =
+      this.isTrainingRun && !def.isBoss && !isMainBoss && !isMonsterBoss && this.songTime < 45;
+    const trainingHpMult = isOpeningTrainingChaff ? 0.78 : 1;
+    const trainingSpdMult = isOpeningTrainingChaff ? 0.88 : 1;
     const maxHp = Math.round(
-      def.baseHp * scale * hpBoost * bossPresenceMult * this.contractMods.enemyHpMult,
+      def.baseHp * scale * hpBoost * bossPresenceMult * this.contractMods.enemyHpMult * trainingHpMult,
     );
     // Seamless monotonic damage & speed curves across Encore boundaries (zero reset dips!)
     const monotonicDmgMult = 1.18 + totalProg * 0.62 + Math.pow(totalProg, 1.32) * 0.24;
@@ -2956,7 +2985,7 @@ export class GameSimulation {
         (1 + this.profile.selectedRiskTier * 0.28) *
         monotonicDmgMult *
         this.contractMods.enemyDmgMult,
-      speed: def.speed * monotonicSpdMult * this.contractMods.enemySpeedMult,
+      speed: def.speed * monotonicSpdMult * this.contractMods.enemySpeedMult * trainingSpdMult,
       hitRadius: def.hitRadius,
       visualSize: def.visualSize,
       isBoss: def.isBoss,
@@ -6474,6 +6503,41 @@ export class GameSimulation {
     return best;
   }
 
+  private updateTrainingProgression(dt: number): void {
+    if (!this.isTrainingRun) return;
+
+    // Step 3 (extract) activates once songTime >= 42s or halfway/boss portal activates
+    if (this.songTime >= 42 || this.halfwayPortal.active || this.bossLockActive) {
+      if (this.trainingStepIndex !== 3) {
+        this.trainingStepIndex = 3;
+        this.trainingStepElapsed = 0;
+      }
+      return;
+    }
+
+    this.trainingStepElapsed += dt;
+
+    if (this.trainingStepIndex === 0) {
+      // 0: move — first 10s or until player travels >= 6 units
+      if (this.trainingDistanceMoved >= 6 || this.trainingStepElapsed >= 10) {
+        this.trainingStepIndex = 1;
+        this.trainingStepElapsed = 0;
+      }
+    } else if (this.trainingStepIndex === 1) {
+      // 1: combat_mp — next 14s
+      if (this.trainingStepElapsed >= 14) {
+        this.trainingStepIndex = 2;
+        this.trainingStepElapsed = 0;
+      }
+    } else if (this.trainingStepIndex === 2) {
+      // 2: boost_beat — until player casts Active Boost or 16s elapses
+      if (this.trainingBoostCast || this.trainingStepElapsed >= 16) {
+        this.trainingStepIndex = 3;
+        this.trainingStepElapsed = 0;
+      }
+    }
+  }
+
   // === SNAPSHOT FOR HUD ===
   getHudSnapshot(): HudSnapshot {
     const activeBossEntity = this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null;
@@ -6526,6 +6590,11 @@ export class GameSimulation {
     const beatPulse = Math.max(0, Math.min(1, 1 - beatDist / (beatDur * 0.5)));
     const onBeatWindow = beatDist <= 0.14;
     const episodeManifest = getEpisodeByTrackId(this.track.trackId);
+    const trainingStep = this.isTrainingRun
+      ? TRAINING_FEED_KING_STEPS[
+          Math.max(0, Math.min(TRAINING_FEED_KING_STEPS.length - 1, this.trainingStepIndex))
+        ]
+      : undefined;
 
     return {
       hp: Math.round(this.hp),
@@ -6578,6 +6647,9 @@ export class GameSimulation {
       vhsBurstIntensity: this.vhsFx.getBurstIntensity(),
       tapeCode: episodeManifest.tapeCode,
       channelLabel: episodeManifest.channelLabel,
+      isTrainingRun: this.isTrainingRun,
+      trainingPromptTitle: trainingStep?.title,
+      trainingPromptBody: trainingStep?.body,
       minimap: {
         playerX: this.px,
         playerY: this.py,
