@@ -26,7 +26,7 @@ import {
   GlitchNpcDialogue,
   ProgressionReward,
 } from '../data/glitchLore';
-import { countUnclaimedTrackMastery, getUnlockedRiskTier } from '../data/longevity';
+import { countUnclaimedTrackMastery, getUnlockedRiskTier, isTrackUnlocked } from '../data/longevity';
 import { findAllMergeOpportunities, findFirstFit } from '../engine/BackpackEngine';
 import {
   getGothicUnitSprite,
@@ -403,7 +403,10 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   const nearbyRef = useRef<CampStation | null>(null);
   const stationBadgesRef = useRef<Partial<Record<CrawlerSheetTab, number>>>({});
 
-  const activeTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const candidateTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const activeTrack = isTrackUnlocked(profile, candidateTrack.trackId).unlocked
+    ? candidateTrack
+    : TRACK_CATALOG[0];
   const activeEpisode = getEpisodeByTrackId(activeTrack.trackId);
   const activeTapeCode = activeTrack.tapeCode ?? activeEpisode.tapeCode;
   const vhsFxMode = profile.vhsFxMode ?? 'full';

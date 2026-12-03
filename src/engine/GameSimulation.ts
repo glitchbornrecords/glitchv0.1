@@ -41,8 +41,13 @@ import {
   computeContractModifiers,
   computeEffectiveCritMultiplier,
   ComputedContractModifiers,
+  getTapeScalingProfile,
+  getUnlockedRiskTier,
+  hasClearedTrackMainBoss,
+  isTrackUnlocked,
   RISK_SHRINE_RITES,
   RiskShrineRiteDef,
+  TapeScalingProfile,
 } from '../data/longevity';
 import {
   applyObstacleAvoidance,
@@ -301,7 +306,11 @@ export interface SimulationCallbacks {
     draftLevel: number,
   ) => void;
   onLootDropped: (item: BackpackItemInstance, isBossChest: boolean) => void;
-  onExtractionReady: (wasMonsterBoss: boolean, isHalfwayPortal?: boolean) => void;
+  onExtractionReady: (
+    wasMonsterBoss: boolean,
+    isHalfwayPortal?: boolean,
+    autoExtractFirstBoss?: boolean,
+  ) => void;
   onPlayerDied: (
     kills: number,
     xpEarned: number,
@@ -343,6 +352,15 @@ export class GameSimulation {
   };
   private bagSnap: BackpackStatSnapshot = createEmptyBagSnapshot();
   private contractMods: ComputedContractModifiers = computeContractModifiers([]);
+  private tapeScale: TapeScalingProfile = getTapeScalingProfile(0, 0);
+  private static readonly RARITY_ORDER: RarityTier[] = [
+    'Common',
+    'Uncommon',
+    'Rare',
+    'Epic',
+    'Legendary',
+    'Mythic',
+  ];
   private equippedItemCount = 0;
   private pickedSynergies: PickedSynergyRecord[] = [];
 
@@ -688,23 +706,33 @@ export class GameSimulation {
     equippedItemCount = profile.equippedGrid.length,
   ): void {
     this.initialized = true;
-    this.track = track;
-    this.profile = profile;
+    const safeTrack = isTrackUnlocked(profile, track.trackId).unlocked
+      ? track
+      : TRACK_CATALOG[0];
+    const maxUnlockedRisk = getUnlockedRiskTier(profile, safeTrack.trackId);
+    const clampedRiskTier = Math.max(0, Math.min(profile.selectedRiskTier ?? 0, maxUnlockedRisk));
+    const safeProfile: PlayerProfile =
+      clampedRiskTier === profile.selectedRiskTier
+        ? profile
+        : { ...profile, selectedRiskTier: clampedRiskTier };
+    this.track = safeTrack;
+    this.profile = safeProfile;
+    this.tapeScale = getTapeScalingProfile(safeTrack.index, safeProfile.selectedRiskTier);
     this.bagSnap = bagSnap;
-    this.contractMods = computeContractModifiers(profile.activeRiskContracts);
+    this.contractMods = computeContractModifiers(safeProfile.activeRiskContracts);
     this.equippedItemCount = equippedItemCount;
     this.starter = starter;
     this.lockedOutStarter = starter === 'GlitchBolt' ? 'PhysicalStab' : 'GlitchBolt';
-    this.equippedBoost = profile.selectedActiveBoost;
+    this.equippedBoost = safeProfile.selectedActiveBoost;
 
     // Stream ONLY the combat sprites, VFX & bespoke painted-ink arena illustration needed for this track
-    preloadTrackUnitSprites(track.trackId);
+    preloadTrackUnitSprites(safeTrack.trackId);
     preloadCombatVfx();
-    this.currentLayout = getLevelLayout(track.trackId);
+    this.currentLayout = getLevelLayout(safeTrack.trackId);
     preparePaintedArena(this.currentLayout);
     this.vhsFx.reset();
-    this.vhsFx.setTrack(track.trackId);
-    this.vhsFx.setMode(profile.vhsFxMode ?? 'full');
+    this.vhsFx.setTrack(safeTrack.trackId);
+    this.vhsFx.setMode(safeProfile.vhsFxMode ?? 'full');
     this.bossCamZoomOffset = 0;
 
     this.obsidianWard = 0;
@@ -738,7 +766,7 @@ export class GameSimulation {
     this.level = 1;
     this.xp = 0;
     this.songTime = 0;
-    this.songDuration = track.durationSec;
+    this.songDuration = safeTrack.durationSec;
     this.trainingStepIndex = 0;
     this.trainingStepElapsed = 0;
     this.trainingDistanceMoved = 0;
@@ -832,7 +860,7 @@ export class GameSimulation {
     this.phantomOrbitActive = false;
     this.pausedMagicSkills.clear();
 
-    this.freeRerollsRemaining = 1 + (profile.skillTreeRanks['tactical_rerolls'] ?? 0);
+    this.freeRerollsRemaining = 1 + (safeProfile.skillTreeRanks['tactical_rerolls'] ?? 0);
     this.boostCooldown = 0;
     this.overclockTimer = 0;
     this.mythicOverdriveTimer = 0;
@@ -857,18 +885,18 @@ export class GameSimulation {
     this.camLookY = 0;
     this.smoothCamX = this.px;
     this.smoothCamY = this.py;
-    this.bestiaryBonuses = computeBestiaryProgress(profile);
+    this.bestiaryBonuses = computeBestiaryProgress(safeProfile);
 
     this.loadHandcraftedLevel();
     this.initFogGrid();
     this.updateFogOfWar(0.3);
     this.scatterExplorationChests();
     this.recomputeVitals(true);
-    this.showBanner(track.startBanner, 4.2);
-    this.pushCombatLog(`Entered ${this.currentLayout.arenaName} — ${track.displayName}`, '#C084FC');
+    this.showBanner(safeTrack.startBanner, 4.2);
+    this.pushCombatLog(`Entered ${this.currentLayout.arenaName} — ${safeTrack.displayName}`, '#C084FC');
 
-    this.audio.setVolumes(profile.masterVolume, profile.musicVolume, profile.sfxVolume);
-    this.audio.startTrack(track);
+    this.audio.setVolumes(safeProfile.masterVolume, safeProfile.musicVolume, safeProfile.sfxVolume);
+    this.audio.startTrack(safeTrack);
 
     // Phased opening ramp: begin gently with 1 lone scout, then 2, 3, 3-4, then first pack at Lv 2
     this.spawnStandardEnemy(7.6);
@@ -904,6 +932,47 @@ export class GameSimulation {
     }
   }
 
+  private rollScaledRelicDrop(
+    riskTier: number,
+    baseLuckRank: number,
+    isBossChest: boolean,
+    loopNumber: number,
+  ): BackpackItemInstance {
+    const effectiveLuck = baseLuckRank + this.tapeScale.dropLuckBonus / 12;
+    const rolled = rollGlitchRelicDrop(
+      riskTier,
+      effectiveLuck,
+      isBossChest,
+      loopNumber,
+      undefined,
+      this.profile.unlockedRewardItems ?? [],
+      this.profile.overallLevel,
+    );
+    const minIdx = GameSimulation.RARITY_ORDER.indexOf(this.tapeScale.minRarity);
+    const rolledIdx = GameSimulation.RARITY_ORDER.indexOf(rolled.rarity);
+    if (minIdx <= 0 || rolledIdx >= minIdx) {
+      return rolled;
+    }
+    const targetIdx = isBossChest
+      ? minIdx
+      : Math.random() < 0.65
+        ? minIdx
+        : Math.max(rolledIdx, minIdx - 1);
+    if (targetIdx <= rolledIdx) {
+      return rolled;
+    }
+    const promotedRarity = GameSimulation.RARITY_ORDER[targetIdx];
+    return rollGlitchRelicDrop(
+      riskTier,
+      effectiveLuck,
+      isBossChest,
+      loopNumber,
+      promotedRarity,
+      this.profile.unlockedRewardItems ?? [],
+      this.profile.overallLevel,
+    );
+  }
+
   startEncoreLoop2(): void {
     const completedLoop = this.loopNumber;
     this.loopNumber += 1;
@@ -930,14 +999,11 @@ export class GameSimulation {
       (this.hasKeystone('ks_rift_harvester') ? 2 : 0) +
       this.bestiaryBonuses.relicLuckPct / 8 +
       this.contractMods.dropLuckBonus / 12;
-    const encoreBonusRelic = rollGlitchRelicDrop(
+    const encoreBonusRelic = this.rollScaledRelicDrop(
       this.profile.selectedRiskTier,
       luckRank + completedLoop * 0.8,
       true,
       this.loopNumber,
-      undefined,
-      this.profile.unlockedRewardItems ?? [],
-      this.profile.overallLevel,
     );
     this.callbacks.onLootDropped(encoreBonusRelic, true);
     this.pushCombatLog(
@@ -2864,7 +2930,7 @@ export class GameSimulation {
     const lvFactor = Math.max(0, this.level - 1) * 0.085;
     const monotonicCurve =
       1.04 + totalProg * 1.18 + Math.pow(totalProg, 1.62) * 0.88 + lvFactor;
-    return monotonicCurve * (1 + this.profile.selectedRiskTier * 0.34);
+    return monotonicCurve * this.tapeScale.hpMult;
   }
 
   private pickWeightedStandardEnemy(): EnemyArchetype {
@@ -2975,10 +3041,15 @@ export class GameSimulation {
       maxHp,
       damage:
         def.baseDamage *
-        (1 + this.profile.selectedRiskTier * 0.28) *
+        this.tapeScale.dmgMult *
         monotonicDmgMult *
         this.contractMods.enemyDmgMult,
-      speed: def.speed * monotonicSpdMult * this.contractMods.enemySpeedMult * trainingSpdMult,
+      speed:
+        def.speed *
+        monotonicSpdMult *
+        this.tapeScale.speedMult *
+        this.contractMods.enemySpeedMult *
+        trainingSpdMult,
       hitRadius: def.hitRadius,
       visualSize: def.visualSize,
       isBoss: def.isBoss,
@@ -4889,7 +4960,7 @@ export class GameSimulation {
     // Baseline Track 1 run yields ~1-2 Character Levels; geared Risk Contracts + Encore 2-5+ pushes scale uncapped to 5+ levels!
     const metaMult =
       (1 + this.getSkillTreeRank('xp_greed') * 0.08 + this.riskShrineBonusXp) *
-      (1 + this.profile.selectedRiskTier * 0.26) *
+      this.tapeScale.xpMult *
       (1 + Math.max(0, this.loopNumber - 1) * 0.45);
     this.metaRunXp += def.metaXpValue * 0.34 * metaMult;
 
@@ -5046,38 +5117,54 @@ export class GameSimulation {
       this.bossLockActive = false;
       // Magnetize all pickups immediately
       for (const pk of this.pickups) pk.magnetized = true;
-      // Drop guaranteed bonus boss chest directly into stash tray (boosted by Rift Harvester keystone & Contract stack)
+      // Drop guaranteed bonus boss chest directly into stash tray (boosted by Rift Harvester keystone, Contract stack & Tape Scaling)
       const luckRank =
         this.getSkillTreeRank('drop_luck') +
         (this.hasKeystone('ks_rift_harvester') ? 2 : 0) +
         this.bestiaryBonuses.relicLuckPct / 8 +
         this.contractMods.dropLuckBonus / 12;
-      const guaranteed = rollGlitchRelicDrop(
+      const guaranteed = this.rollScaledRelicDrop(
         this.profile.selectedRiskTier,
         luckRank,
         true,
         this.loopNumber,
-        undefined,
-        this.profile.unlockedRewardItems ?? [],
-        this.profile.overallLevel,
       );
       this.callbacks.onLootDropped(guaranteed, true);
       if (this.contractMods.fullFiveStackActive) {
-        const apexBonus = rollGlitchRelicDrop(
+        const apexBonus = this.rollScaledRelicDrop(
           this.profile.selectedRiskTier + 1,
           luckRank + 2,
           true,
           this.loopNumber,
-          undefined,
-          this.profile.unlockedRewardItems ?? [],
-          this.profile.overallLevel,
         );
         this.callbacks.onLootDropped(apexBonus, true);
         this.pushCombatLog('5-Seal Sovereign Stack Bonus: Extra Boss Relic secured!', '#FF4D94');
       }
       this.flushCritCounter();
       this.audio.playSfx('extract');
-      this.callbacks.onExtractionReady(e.isMonsterBoss, false);
+      const isFirstMainBossClear =
+        !e.isMonsterBoss && !hasClearedTrackMainBoss(this.profile, this.track.trackId);
+      if (isFirstMainBossClear) {
+        this.profile = {
+          ...this.profile,
+          firstBossClearedByTrack: {
+            ...(this.profile.firstBossClearedByTrack ?? {}),
+            [this.track.trackId]: true,
+          },
+        };
+        this.showBanner(
+          'FIRST BOSS CLEARED — AUTO-EXTRACTED! DIFFICULTY 2 UNLOCKED!',
+          4.5,
+        );
+        this.pushCombatLog(
+          `${this.track.displayName}: First Main Boss cleared — auto-extracting with full haul & Difficulty 2 unlocked!`,
+          '#34D399',
+        );
+        this.runActive = false;
+        this.callbacks.onExtractionReady(false, false, true);
+      } else {
+        this.callbacks.onExtractionReady(e.isMonsterBoss, false, false);
+      }
     }
   }
 
@@ -6434,14 +6521,11 @@ export class GameSimulation {
             (p.isBossChest && this.hasKeystone('ks_rift_harvester') ? 2 : 0) +
             this.bestiaryBonuses.relicLuckPct / 8 +
             this.contractMods.dropLuckBonus / 12;
-          const item = rollGlitchRelicDrop(
+          const item = this.rollScaledRelicDrop(
             this.profile.selectedRiskTier,
             luckRank,
             Boolean(p.isBossChest),
             this.loopNumber,
-            undefined,
-            this.profile.unlockedRewardItems ?? [],
-            this.profile.overallLevel,
           );
           this.audio.playSfx('chest');
           this.callbacks.onLootDropped(item, Boolean(p.isBossChest));
@@ -6693,7 +6777,11 @@ export class GameSimulation {
   getRunXpTotal(): number {
     // Calibrated out-of-run Meta XP: ~1-2 levels on clean Loop 1 clear, uncapped 5+ levels on geared Encore/Contract pushes
     const completedLoopProgress = Math.max(0, this.loopNumber - 1) + Math.min(1, this.songTime / Math.max(1, this.songDuration));
-    const progressBonus = completedLoopProgress * 155 * (1 + Math.max(0, this.loopNumber - 1) * 0.35);
+    const progressBonus =
+      completedLoopProgress *
+      155 *
+      (1 + Math.max(0, this.loopNumber - 1) * 0.35) *
+      this.tapeScale.xpMult;
     return Math.round((this.metaRunXp + progressBonus) * this.contractMods.xpMult);
   }
 

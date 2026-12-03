@@ -103,6 +103,7 @@ import {
   getInfuseItemLevelCost,
   getReforgeShardCost,
   getRequiredStackIds,
+  getTapeScalingProfile,
   getTrackMasteryMilestones,
   getTrackMasteryRecord,
   getUnlockedContractTier,
@@ -111,6 +112,7 @@ import {
   imbueItemRarity,
   infuseItemLevel,
   isContractUnlocked,
+  isTrackUnlocked,
   rerollAffixesWithLock,
   RISK_CONTRACTS,
 } from '../data/longevity';
@@ -330,7 +332,10 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
     () => computeBuildTotals(profile, bagSnap, profile.equippedGrid.length),
     [profile, bagSnap],
   );
-  const activeTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const candidateTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const activeTrack = isTrackUnlocked(profile, candidateTrack.trackId).unlocked
+    ? candidateTrack
+    : TRACK_CATALOG[0];
 
   const allItems = useMemo(
     () => [
@@ -2996,7 +3001,14 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                 {portalSubTab === 'tracks' ? (
                   <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-y-auto pr-0.5">
                     {TRACK_CATALOG.map((tr) => {
-                      const active = profile.selectedTrackIndex === tr.index;
+                      const trackUnlock = isTrackUnlocked(profile, tr.trackId);
+                      const isUnlocked = trackUnlock.unlocked;
+                      const active = isUnlocked && activeTrack.trackId === tr.trackId;
+                      const trUnlockedRisk = getUnlockedRiskTier(profile, tr.trackId);
+                      const previewRisk = active
+                        ? Math.min(profile.selectedRiskTier, trUnlockedRisk)
+                        : 0;
+                      const scaleInfo = getTapeScalingProfile(tr.index, previewRisk);
                       const mRec = getTrackMasteryRecord(profile, tr.trackId);
                       const mRank = computeTrackMasteryRank(mRec);
                       const milestones = getTrackMasteryMilestones(tr.trackId, tr.displayName);
@@ -3004,12 +3016,16 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                       const vhs = episode.vhsProfile;
                       const tapeCode = tr.tapeCode ?? vhs.tapeCode;
                       const channelLabel = tr.channelLabel ?? vhs.channelLabel;
+                      const diffProgressLabel =
+                        trUnlockedRisk > 0 ? `Cleared D${trUnlockedRisk}/4` : 'D1 Open';
                       return (
                         <div
                           key={tr.trackId}
-                          className="stone-card flex flex-col overflow-hidden"
+                          className={`stone-card flex flex-col overflow-hidden ${
+                            isUnlocked ? '' : 'opacity-65'
+                          }`}
                           style={{
-                            borderLeft: `5px solid ${vhs.cassetteAccent}`,
+                            borderLeft: `5px solid ${isUnlocked ? vhs.cassetteAccent : '#475569'}`,
                             boxShadow: active
                               ? `0 0 28px ${vhs.cassetteAccent}44, inset 0 1px 0 rgba(255,255,255,0.14)`
                               : undefined,
@@ -3020,16 +3036,20 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                             className="vhs-osd-font flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#090712]/95 px-2.5 py-1.5 font-mono-num text-[10px]"
                           >
                             <div className="flex min-w-0 items-center gap-1.5">
-                              <span
-                                className="inline-block h-2 w-2 shrink-0 rounded-full"
-                                style={{
-                                  backgroundColor: vhs.cassetteAccent,
-                                  boxShadow: `0 0 8px ${vhs.cassetteAccent}`,
-                                }}
-                              />
+                              {isUnlocked ? (
+                                <span
+                                  className="inline-block h-2 w-2 shrink-0 rounded-full"
+                                  style={{
+                                    backgroundColor: vhs.cassetteAccent,
+                                    boxShadow: `0 0 8px ${vhs.cassetteAccent}`,
+                                  }}
+                                />
+                              ) : (
+                                <Lock className="h-3 w-3 shrink-0 text-[#FB7185]" />
+                              )}
                               <span
                                 className="shrink-0 font-extrabold tracking-wider"
-                                style={{ color: vhs.cassetteAccent }}
+                                style={{ color: isUnlocked ? vhs.cassetteAccent : '#94A3B8' }}
                               >
                                 {tapeCode} / {channelLabel}
                               </span>
@@ -3037,14 +3057,22 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                                 {episode.genreTag}
                               </span>
                             </div>
-                            <span className="shrink-0 text-[9px] tracking-[0.2em] text-[#8E84AA]">
-                              ◉ VHS ◉
-                            </span>
+                            {isUnlocked ? (
+                              <span className="shrink-0 text-[9px] tracking-[0.2em] text-[#8E84AA]">
+                                ◉ VHS ◉
+                              </span>
+                            ) : (
+                              <span className="shrink-0 rounded border border-[#FB7185]/45 bg-[#2A0B16]/90 px-1.5 py-0.5 text-[8.5px] font-extrabold tracking-wider text-[#FDA4AF]">
+                                LOCKED SIGNAL
+                              </span>
+                            )}
                           </div>
 
                           <button
                             type="button"
+                            disabled={!isUnlocked}
                             onClick={() => {
+                              if (!isUnlocked) return;
                               const nextMaxRisk = getUnlockedRiskTier(profile, tr.trackId);
                               onUpdateProfile({
                                 ...profile,
@@ -3052,28 +3080,46 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                                 selectedRiskTier: Math.min(profile.selectedRiskTier, nextMaxRisk),
                               });
                             }}
-                            className="group flex flex-col text-left cursor-pointer"
+                            className={`group flex flex-col text-left ${
+                              isUnlocked ? 'cursor-pointer' : 'cursor-not-allowed'
+                            }`}
                           >
                             <div className="relative h-28 w-full shrink-0 overflow-hidden bg-[#060509]">
                               <img
                                 src={tr.cutsceneUrl}
                                 alt={tr.displayName}
-                                className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+                                className={`h-full w-full object-cover object-center transition-transform duration-300 ${
+                                  isUnlocked
+                                    ? 'group-hover:scale-105'
+                                    : 'grayscale-[65%] brightness-75'
+                                }`}
                                 referrerPolicy="no-referrer"
                               />
                               <div className="absolute inset-0 bg-gradient-to-t from-[#110E1B] via-[#110E1B]/25 to-transparent" />
                               <span className="absolute bottom-2 left-3 font-glitch text-xl text-white">
                                 {tr.displayName}
                               </span>
-                              <span className="absolute left-2 top-2 rounded-lg bg-[#0D0A17]/88 px-2 py-0.5 font-mono-num text-[10px] font-bold text-[#F59E0B]">
-                                Mastery {mRank.rank}/10 · {mRank.title}
-                              </span>
+                              {isUnlocked ? (
+                                <span className="absolute left-2 top-2 rounded-lg bg-[#0D0A17]/88 px-2 py-0.5 font-mono-num text-[10px] font-bold text-[#F59E0B]">
+                                  Mastery {mRank.rank}/10 · {mRank.title}
+                                </span>
+                              ) : (
+                                <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-lg border border-[#FB7185]/45 bg-[#1B0914]/92 px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#FDA4AF]">
+                                  <Lock className="h-3 w-3 shrink-0" />
+                                  LOCKED TAPE
+                                </span>
+                              )}
                               {active && (
                                 <span
                                   className="absolute right-2 top-2 rounded-lg px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-white shadow"
                                   style={{ backgroundColor: vhs.cassetteAccent }}
                                 >
                                   DECK LOADED
+                                </span>
+                              )}
+                              {!isUnlocked && (
+                                <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg bg-[#0D0A17]/90 px-2 py-0.5 font-mono-num text-[9.5px] font-bold text-[#94A3B8]">
+                                  Rec. Lv {scaleInfo.recommendedLevel}
                                 </span>
                               )}
                             </div>
@@ -3088,6 +3134,30 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                                   {mRec.bestKills} Best K
                                 </span>
                               </div>
+                              {isUnlocked ? (
+                                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="inline-flex items-center rounded-md border border-[#38BDF8]/35 bg-[#0C1D2E]/85 px-2 py-0.5 font-mono-num text-[9.5px] font-bold text-[#7DD3FC]">
+                                    Rec. Lv {scaleInfo.recommendedLevel} · {scaleInfo.recommendedArmorLabel}
+                                  </span>
+                                  <span className="inline-flex items-center rounded-md border border-[#F59E0B]/35 bg-[#23170A]/85 px-2 py-0.5 font-mono-num text-[9.5px] font-bold text-[#FDE68A]">
+                                    {diffProgressLabel}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="mt-1.5 rounded-lg border border-[#FB7185]/35 bg-[#240A15]/90 px-2.5 py-1.5">
+                                  <div className="flex items-center gap-1.5 font-mono-num text-[9.5px] font-extrabold text-[#FDA4AF]">
+                                    <Lock className="h-3 w-3 shrink-0 text-[#FB7185]" />
+                                    <span>{trackUnlock.requirementText}</span>
+                                  </div>
+                                  {trackUnlock.missingSteps.length > 0 && (
+                                    <ul className="mt-1 space-y-0.5 pl-4 font-mono-num text-[9px] text-[#E2B4C2] list-disc">
+                                      {trackUnlock.missingSteps.map((step, idx) => (
+                                        <li key={idx}>{step}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </button>
 
@@ -3545,6 +3615,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                         {RISK_TIERS.map((r) => {
                           const unlocked = r.tier <= maxRisk;
                           const active = unlocked && profile.selectedRiskTier === r.tier;
+                          const tierScale = getTapeScalingProfile(activeTrack.index, r.tier);
                           return (
                             <button
                               key={r.tier}
@@ -3554,7 +3625,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                                 unlocked &&
                                 onUpdateProfile({ ...profile, selectedRiskTier: r.tier })
                               }
-                              className={`iron-grid-cell min-h-[42px] px-2.5 py-1.5 text-left ${
+                              className={`iron-grid-cell min-h-[48px] px-2.5 py-1.5 text-left ${
                                 unlocked ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
                               }`}
                               style={{
@@ -3571,10 +3642,17 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                                   <Lock className="h-3 w-3 shrink-0 text-[#FB7185]" />
                                 )}
                               </div>
-                              <div className="truncate font-mono-num text-[9px] text-[#C4B5E0]">
+                              <div className="truncate font-mono-num text-[9px] font-bold text-[#7DD3FC]">
+                                Lv {tierScale.recommendedLevel} · HP {tierScale.hpMult}x
+                              </div>
+                              <div
+                                className={`truncate font-mono-num text-[8.5px] ${
+                                  unlocked ? 'text-[#C4B5E0]' : 'text-[#FDA4AF]'
+                                }`}
+                              >
                                 {unlocked
                                   ? r.detail
-                                  : `Clear Risk ${r.tier - 1} on ${activeTrack.displayName} to unlock`}
+                                  : `Beat Main Boss on Difficulty ${r.tier} to unlock`}
                               </div>
                             </button>
                           );

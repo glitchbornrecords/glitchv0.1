@@ -965,12 +965,16 @@ export default function App() {
           return next;
         });
       },
-      onExtractionReady: (wasMonsterBoss, isHalfwayPortal = false) => {
+      onExtractionReady: (wasMonsterBoss, isHalfwayPortal = false, autoExtractFirstBoss = false) => {
         audio.pauseTrack();
         keysRef.current.clear();
         arenaStickRef.current.reset(true);
         setExtractionWasMonster(wasMonsterBoss);
         setExtractionIsHalfway(isHalfwayPortal);
+        if (autoExtractFirstBoss) {
+          handleExtractNowRef.current({ forceFullSong: true, wasMonster: wasMonsterBoss });
+          return;
+        }
         setRunState('ExtractionPrompt');
       },
       onPlayerDied: (kills, xpEarned, damageBySkill, deathContext = 'standard') => {
@@ -1467,7 +1471,11 @@ export default function App() {
     }
   };
 
-  const handleExtractNow = () => {
+  const handleExtractNowRef = useRef<
+    (override?: { forceFullSong?: boolean; wasMonster?: boolean }) => void
+  >(() => {});
+
+  const handleExtractNow = (override?: { forceFullSong?: boolean; wasMonster?: boolean }) => {
     const sim = simRef.current;
     if (!sim) return;
     const snap = sim.getHudSnapshot();
@@ -1486,7 +1494,9 @@ export default function App() {
     const levelBefore = cur.overallLevel;
     const banked = [...runTrayRef.current];
     const prevStats = cur.tacticalStats ?? {};
-    const completedFullSong = !extractionIsHalfway;
+    const isHalfway = override?.forceFullSong ? false : extractionIsHalfway;
+    const wasMonster = override?.wasMonster ?? extractionWasMonster;
+    const completedFullSong = !isHalfway;
     const extractTier: ExtractVerdictTier = !completedFullSong
       ? 'early'
       : !cur.firstBossExtractSeen
@@ -1494,9 +1504,9 @@ export default function App() {
         : 'post_boss';
     const nextStats = {
       ...prevStats,
-      halfwayExtracts: (prevStats.halfwayExtracts ?? 0) + (extractionIsHalfway ? 1 : 0),
+      halfwayExtracts: (prevStats.halfwayExtracts ?? 0) + (isHalfway ? 1 : 0),
       highRiskExtracts: (prevStats.highRiskExtracts ?? 0) + (cur.selectedRiskTier >= 1 ? 1 : 0),
-      encoreClears: (prevStats.encoreClears ?? 0) + (snap.loopNumber >= 2 || extractionWasMonster ? 1 : 0),
+      encoreClears: (prevStats.encoreClears ?? 0) + (snap.loopNumber >= 2 || wasMonster ? 1 : 0),
       feedKingClears:
         (prevStats.feedKingClears ?? 0) +
         (completedFullSong && activeTrack.trackId === 'track_01_feed_king' ? 1 : 0),
@@ -1568,6 +1578,9 @@ export default function App() {
         ...cur,
         unlockedRiskTier: Math.max(cur.unlockedRiskTier ?? 0, riskLadderResult.nextRiskTier),
         unlockedRiskTierByTrack: riskLadderResult.unlockedRiskTierByTrack,
+        firstBossClearedByTrack: completedFullSong
+          ? { ...(cur.firstBossClearedByTrack ?? {}), [activeTrack.trackId]: true }
+          : cur.firstBossClearedByTrack,
         firstBossExtractSeen: Boolean(cur.firstBossExtractSeen || completedFullSong),
         unlockedContractTier: contractLadderResult.nextTier,
         totalExtractedRuns: totalExtractedAfter,
@@ -1609,6 +1622,7 @@ export default function App() {
     });
     setRunState('Extracted');
   };
+  handleExtractNowRef.current = handleExtractNow;
 
   const handleChooseEncore = () => {
     setExtractionIsHalfway(false);
@@ -1874,7 +1888,7 @@ export default function App() {
               wasMonsterBoss={extractionWasMonster}
               isHalfwayPortal={extractionIsHalfway}
               unextractedCount={runTray.length}
-              onExtract={handleExtractNow}
+              onExtract={() => handleExtractNow()}
               onEncore={handleChooseEncore}
               onContinueRun={handleContinuePastHalfway}
             />

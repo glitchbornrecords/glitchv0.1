@@ -470,6 +470,7 @@ export interface PlayerProfile {
   unlockedRiskTier?: number; // Legacy 0..3 progressive Rift level unlock (backward compat)
   unlockedRiskTierByTrack?: Record<string, number>; // Per-track 0..3 Rift level unlock
   firstBossExtractSeen?: boolean; // Triggers one-time highbrow utter disbelief verdict on first Main Boss kill + extract
+  firstBossClearedByTrack?: Record<string, boolean>; // True once a track's Main Boss has been defeated at least once (drives mandatory first-boss auto-extract)
   unlockedContractTier?: number; // 1..5 progressive stacked Rift Contract unlock
   activeRiskContracts?: RiskContractId[];
   selectedActiveBoost: ActiveBoostKind;
