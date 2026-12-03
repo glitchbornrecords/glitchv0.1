@@ -49,6 +49,7 @@ import {
 } from '../data/types';
 import { TRACK_CATALOG } from '../data/tracks';
 import { EPISODE_TAPES, getEpisodeByTrackId } from '../data/episodes';
+import { countUnlockedGlitchEchoes, GLITCH_ECHO_FRAGMENTS } from '../data/tutorialScript';
 import { BOT_SKINS, CosmeticSkinDef, HERO_SKINS } from '../data/skins';
 import {
   ALL_ACTIVE_BOOSTS,
@@ -267,7 +268,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
   const [characterSubTab, setCharacterSubTab] = useState<'stats' | 'wardrobe' | 'store'>('stats');
   const [effectsView, setEffectsView] = useState<'boost' | 'ledger'>('boost');
   const [lexiconIdx, setLexiconIdx] = useState<number>(0);
-  const [lexiconSubTab, setLexiconSubTab] = useState<'folios' | 'achievements' | 'tactical'>('folios');
+  const [lexiconSubTab, setLexiconSubTab] = useState<'folios' | 'achievements' | 'tactical' | 'echoes'>('folios');
   const [achievementCategory, setAchievementCategory] = useState<'All' | ArchiveAchievementCategory>('All');
   const [forgeMode, setForgeMode] = useState<'smithy' | 'bulk' | 'recipes'>('smithy');
   const [expandedForgeRecipeId, setExpandedForgeRecipeId] = useState<string | null>(
@@ -2063,6 +2064,20 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                   </span>
                 )}
               </button>
+              <button
+                type="button"
+                onClick={() => setLexiconSubTab('echoes')}
+                className={`flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-display font-bold cursor-pointer ${
+                  lexiconSubTab === 'echoes'
+                    ? 'gothic-ribbon-tab-active text-white'
+                    : 'gothic-ribbon-tab text-[#9C95B4]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#C084FC]" />
+                <span>
+                  Echoes ({countUnlockedGlitchEchoes(profile)}/{GLITCH_ECHO_FRAGMENTS.length})
+                </span>
+              </button>
             </div>
 
             {claimBanner && (
@@ -2291,6 +2306,55 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                   })}
                 </div>
               </>
+            ) : lexiconSubTab === 'echoes' ? (
+              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="mb-2 rounded-xl border border-[#A855F7]/30 bg-[#120A1E]/92 px-3 py-2 text-[11px] text-[#D6CEEA]">
+                  <div className="vhs-osd-font text-[10px] font-extrabold tracking-wider text-[#C084FC]">
+                    HIDDEN GLITCH-ECHOES // ACT I SECRET STATIC ARCHIVE
+                  </div>
+                  <p className="mt-0.5 text-[#A9A0C4]">
+                    Corrupted VHS bleed-throughs recovered from deep tape clears. Decode them to piece together what broke—and why nobody else can see Lilbot.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  {GLITCH_ECHO_FRAGMENTS.map((echo) => {
+                    const unlocked = echo.checkUnlocked(profile);
+                    return (
+                      <div
+                        key={echo.id}
+                        className={`stone-card p-3 ${unlocked ? '' : 'opacity-75'}`}
+                        style={{
+                          borderLeft: `4px solid ${unlocked ? '#C084FC' : '#475569'}`,
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="vhs-osd-font text-[10px] font-extrabold tracking-wider text-[#C084FC]">
+                            {echo.code}
+                          </span>
+                          <span className="font-mono-num text-[10px] text-[#9C95B4]">
+                            {echo.tapeSource}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5">
+                          {!unlocked && <Lock className="h-3.5 w-3.5 text-[#94A3B8]" />}
+                          <h4 className="font-display text-sm font-bold text-[#F5ECFF]">
+                            {unlocked ? echo.title : 'ENCRYPTED STATIC FRAGMENT'}
+                          </h4>
+                        </div>
+                        {unlocked ? (
+                          <p className="mt-1.5 rounded-lg border border-white/[0.06] bg-black/45 p-2 font-mono text-[11px] leading-relaxed text-[#E2D9F3]">
+                            {echo.transcript}
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-[11px] text-[#94A3B8]">
+                            Unlock: <strong className="text-[#CBD5E1]">{echo.unlockHint}</strong>
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             ) : lexiconSubTab === 'achievements' ? (
               /* ARCHIVE ACHIEVEMENTS VIEW (Per-Skill Kill Ladders + Crits + Bosses + Extractions + Claim All) */
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">

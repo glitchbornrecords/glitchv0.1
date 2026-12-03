@@ -1691,6 +1691,10 @@ export default function App() {
                 // ignore private-browsing storage limits
               }
               setShowStartup(false);
+              if (profileRef.current.tutorialPhase === 'cold_open') {
+                // Brand-new save: skip the Sanctuary completely and slam straight into Tape 01 (Feed King)
+                handleLaunchRun();
+              }
             }}
           />
         ) : runState === 'Hub' ? (
