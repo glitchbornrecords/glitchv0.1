@@ -9,7 +9,7 @@ export const RELEASE_FLAGS = {
   ADS_LIVE_MODE: false,
   PLAYTEST_ALL_FEATURES_OPEN: true,
   CLOUD_SAVE_ENABLED: false,
-  YOUTUBE_MUSIC_LINKS_ENABLED: true,
+  YOUTUBE_MUSIC_LINKS_ENABLED: false,
 } as const;
 
 export type ReleaseFlags = typeof RELEASE_FLAGS;
