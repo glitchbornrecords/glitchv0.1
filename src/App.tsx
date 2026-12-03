@@ -51,6 +51,7 @@ import {
 import { Services } from './services/ServiceProviders';
 import { computeBackpackSnapshot, sanitizeBackpackGrid } from './engine/BackpackEngine';
 import { AudioConductor } from './engine/AudioConductor';
+import { disposeCombatVfx } from './engine/CombatVfxRenderer';
 import { GameSimulation } from './engine/GameSimulation';
 import { TouchStickController } from './engine/TouchStickController';
 import { Camp25DView } from './components/Camp25DView';
@@ -958,6 +959,7 @@ export default function App() {
       flushPendingCombatStats(true);
       sim.stopRun();
       audio.dispose();
+      disposeCombatVfx();
     };
   }, [flushPendingCombatStats]);
 
@@ -1400,6 +1402,10 @@ export default function App() {
     arenaStickRef.current.handlePointerUp(e, e.currentTarget.getBoundingClientRect());
   };
 
+  const handleArenaPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    arenaStickRef.current.handlePointerCancel(e);
+  };
+
   return (
     <div className="portrait-stage-backdrop">
       <div className="portrait-theatre-frame">
@@ -1436,7 +1442,7 @@ export default function App() {
               onPointerDown={handleArenaPointerDown}
               onPointerMove={handleArenaPointerMove}
               onPointerUp={handleArenaPointerUp}
-              onPointerCancel={handleArenaPointerUp}
+              onPointerCancel={handleArenaPointerCancel}
               className="absolute inset-0 block h-full w-full touch-none"
             />
 

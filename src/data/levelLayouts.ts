@@ -1786,28 +1786,6 @@ export function getNextRoomWaypoint(
   return null;
 }
 
-export function getPolygonRadiusAtAngle(theta: number, poly: LevelPoint[]): number {
-  const n = poly.length;
-  if (n < 3) return 32;
-  const ca = Math.cos(theta);
-  const sa = Math.sin(theta);
-  let bestR = 100;
-  for (let i = 0; i < n; i += 1) {
-    const a = poly[i];
-    const b = poly[(i + 1) % n];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const denom = ca * dy - sa * dx;
-    if (Math.abs(denom) < 1e-6) continue;
-    const t = (a.x * dy - a.y * dx) / denom;
-    const u = (a.x * sa - a.y * ca) / denom;
-    if (t > 0 && u >= -0.001 && u <= 1.001 && t < bestR) {
-      bestR = t;
-    }
-  }
-  return bestR < 99 ? bestR : 28;
-}
-
 export function pickJaggedEdgeIncursionPoint(
   poly: LevelPoint[],
   heroX: number,

@@ -50,7 +50,6 @@ import {
   findNearestRoom,
   getLevelLayout,
   getNextRoomWaypoint,
-  getPolygonRadiusAtAngle,
   HandcraftedLevelLayout,
   isPointInsidePolygon,
   LevelObstacleSpec,
@@ -385,7 +384,6 @@ export class GameSimulation {
   private songDuration = 98;
   private bossLockActive = false;
   private milestonesFired = new Set<string>();
-  private spawnTimer = 0.8;
   private activeShrineWaveTimer = 0;
   private riskShrineBonusXp = 0;
   private bannerText: string | null = null;
@@ -763,7 +761,6 @@ export class GameSimulation {
     this.lastBeatIndex = -1;
     this.beatSpawnCounter = 0;
     this.beatPulseStrength = 0;
-    this.spawnTimer = 1.6;
     this.openingStage = 0;
     this.openingTimer = 3.2;
     this.firstPackTriggered = false;
@@ -1037,10 +1034,6 @@ export class GameSimulation {
     this.boundaryPoints = layout.boundaryPolygon.map((pt) => ({ x: pt.x, y: pt.y }));
     this.maxCryptRadius = layout.maxRadius;
     this.levelObstacles = layout.obstacles ?? [];
-  }
-
-  private getBoundaryRadiusAtAngle(theta: number): number {
-    return getPolygonRadiusAtAngle(theta, this.boundaryPoints);
   }
 
   private resolveAllSolidGeometry(
