@@ -12,8 +12,8 @@ import portraitKeyArtUrl from '../assets/images/glitchborn_portrait_keyart_17963
 
 const CHRONICLE_NOTES: string[] = [
   'Four playable song-synced VHS crypts: Feed King, Fateful, Cursery Rhymez, and Steel and Flesh.',
-  'Three.js 2.5D cel-shaded gothic arenas with heavy #09090D ink outlines, player lantern light, and live 3D extraction beams.',
-  'Unified Hades x Darkest Dungeon x GlitchBorn hand-inked character, enemy, and boss sprite plates.',
+  'Wake nameless and silent inside Archive 01 (Feed King); fell the enthroned tyrant and extract to awaken Lilbot and the Sanctuary.',
+  'Three.js 2.5D Sanctuary masonry arenas with heavy #09090D ink outlines, multi-tiered stone terraces, choke gates, and live extraction beams.',
   'Glitch-Grid relic satchel with 84 synergies, Lager Bot Relic Forge, Risk Contracts, and Encore Loops.',
 ];
 
@@ -226,6 +226,20 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
 
           {/* PRIMARY PLAY + SECONDARY SANCTUARY ACTIONS */}
           <div className="flex flex-col gap-2 pt-0.5">
+            {profile.tutorialPhase === 'cold_open' && selectedIndex === 0 && (
+              <div className="border-[2px] border-[#09090D] bg-[#120D20]/95 px-2.5 py-1.5 shadow-[3px_3px_0_#09090D]">
+                <div className="flex items-center justify-between font-mono-num text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#E5B869]">
+                  <span>COLD OPEN // ARCHIVE 01</span>
+                  <span className="text-[#C084FC]">1:38 · 140 BPM</span>
+                </div>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-[#E5DCF5]">
+                  No words, no Sanctuary—yet. Drop into the Clifftop Courtyard, climb past the
+                  choke arches, fell <strong className="text-[#FAF4EA]">Feed King</strong>, and
+                  extract to wake Lilbot.
+                </p>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => onPlayTrack(selectedIndex)}

@@ -484,6 +484,7 @@ export default function App() {
   const [extractionWasMonster, setExtractionWasMonster] = useState(false);
   const [extractionIsHalfway, setExtractionIsHalfway] = useState(false);
   const [runTotalsSnapshot, setRunTotalsSnapshot] = useState<BuildTotalsSnapshot | null>(null);
+  const [inspectorEnabled, setInspectorEnabled] = useState(false);
   const [endSummary, setEndSummary] = useState<{
     extracted: boolean;
     kills: number;
@@ -1220,6 +1221,12 @@ export default function App() {
       }
 
       const state = runStateRef.current;
+      if ((state === 'Running' || state === 'Paused') && e.code === 'F2') {
+        e.preventDefault();
+        const next = simRef.current?.toggleInspector() ?? false;
+        setInspectorEnabled(next);
+        return;
+      }
       if (state === 'Running') {
         if (e.code === 'Space') {
           e.preventDefault();
@@ -1333,6 +1340,7 @@ export default function App() {
       cur.tutorialPhase === 'cold_open' && launchTrack.trackId === 'track_01_feed_king',
     );
     simRef.current?.startRun(launchTrack, launchProfile, snap, starter, clonedGrid.length);
+    setInspectorEnabled(Boolean(simRef.current?.isInspectorEnabled()));
     setHud(simRef.current?.getHudSnapshot() ?? null);
     setRunState('Running');
     Services.telemetry.trackEvent('run_start', {
@@ -1677,7 +1685,10 @@ export default function App() {
   };
 
   const handleArenaPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (runState !== 'Running') return;
+    if (runState !== 'Running') {
+      arenaStickRef.current.reset(true);
+      return;
+    }
     arenaStickRef.current.handlePointerMove(e, e.currentTarget.getBoundingClientRect());
   };
 
@@ -1838,6 +1849,9 @@ export default function App() {
           {runState === 'StarterSelect' && (
             <StarterSelectModal
               track={selectedTrack}
+              isColdOpen={
+                profile.tutorialPhase === 'cold_open' && selectedTrack.trackId === 'track_01_feed_king'
+              }
               onPick={handleStarterPicked}
               onCancel={handleReturnHub}
             />
@@ -1909,6 +1923,11 @@ export default function App() {
           {runState === 'Paused' && (
             <PauseModal
               profile={profile}
+              isInspectorEnabled={inspectorEnabled}
+              onToggleInspector={() => {
+                const next = simRef.current?.toggleInspector() ?? false;
+                setInspectorEnabled(next);
+              }}
               onChangeSettings={patchProfile}
               onResume={() => {
                 audioRef.current?.resumeTrack();

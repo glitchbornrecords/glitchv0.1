@@ -32,6 +32,7 @@ import {
   MistVentZoneSpec,
   RiverZoneSpec,
   isPointInsidePolygon,
+  isPointInsideWalkableRegion,
 } from '../data/levelLayouts';
 import { getVhsProfileForTrack } from '../data/episodes';
 import { getBiomeRenderPack } from '../data/biomePacks';
@@ -1449,12 +1450,32 @@ function drawOuterAbyssDecorForChunk(
   }
 
   const cliffTex = getSurfaceTex('tex_cliff_rock');
-  const outerRimPoly = expandPolygonOutward(layout.boundaryPolygon, isHospital ? 2.1 : 2.3);
+  const abyssWaterTex = !isHospital ? getSurfaceTex('tex_fk_river') : null;
+  const islandPolys =
+    layout.islandPolygons && layout.islandPolygons.length > 0
+      ? layout.islandPolygons
+      : [layout.boundaryPolygon];
+  const outerRimPolys = islandPolys.map((poly) =>
+    expandPolygonOutward(poly, isHospital ? 2.1 : 2.3),
+  );
+
+  // For Feed King twin clifftops: fill surrounding canyon chasm with deep swirling Black-Water Moat!
+  if (!isHospital && abyssWaterTex) {
+    ctx.save();
+    ctx.globalAlpha = 0.78;
+    ctx.translate(-globalOffX, -globalOffY);
+    const pat = ctx.createPattern(abyssWaterTex, 'repeat');
+    if (pat) {
+      ctx.fillStyle = pat;
+      ctx.fillRect(globalOffX, globalOffY, cw, ch);
+    }
+    ctx.restore();
+  }
 
   // 2. Distant horizon ridges, cliff promontories & Sanctuary cathedral silhouettes
   if (chunk.row <= 2) {
     ctx.save();
-    ctx.fillStyle = isHospital ? '#161D30' : '#1A2237';
+    ctx.fillStyle = isHospital ? '#161D30' : 'rgba(26, 34, 55, 0.72)';
     ctx.strokeStyle = '#0D111C';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -1527,10 +1548,10 @@ function drawOuterAbyssDecorForChunk(
       ctx.restore();
     };
 
-    if (chunk.col === 0) drawCanyonWallBand(0, cw * 0.62, isHospital ? 0.45 : 0.62);
-    if (chunk.col === 5) drawCanyonWallBand(cw * 0.38, cw * 0.62, isHospital ? 0.45 : 0.62);
-    if (chunk.row >= 4) {
-      drawCanyonWallBand(0, cw, isHospital ? 0.34 : 0.44);
+    if (chunk.col === 0) drawCanyonWallBand(0, cw * 0.48, isHospital ? 0.45 : 0.52);
+    if (chunk.col === 5) drawCanyonWallBand(cw * 0.52, cw * 0.48, isHospital ? 0.45 : 0.52);
+    if (chunk.row >= 5) {
+      drawCanyonWallBand(0, cw, isHospital ? 0.34 : 0.38);
     }
   }
 
@@ -1542,88 +1563,95 @@ function drawOuterAbyssDecorForChunk(
   ctx.fillStyle = mistGrad;
   ctx.fillRect(0, 0, cw, ch);
 
-  // 5. Grounded Expanded Stratified Cliff Skirt Beneath & Around Arena Walls
-  // Extrude cliff drop directly down from the expanded outer footing polygon so every wall rests on rock!
-  const dropSteps = isHospital ? [9.5, 4.5] : [15.5, 7.5];
-  for (const stepU of dropSteps) {
-    const dropPx = pxU * ISO_PITCH * stepU;
-    ctx.save();
-    tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, dropPx);
-    ctx.clip();
-    if (cliffTex) {
-      ctx.translate(-globalOffX, -globalOffY);
-      const pat = ctx.createPattern(cliffTex, 'repeat');
-      if (pat) {
-        ctx.fillStyle = pat;
-        ctx.fillRect(globalOffX, globalOffY, cw, ch);
-      }
-      ctx.translate(globalOffX, globalOffY);
-      const cliffShade = ctx.createLinearGradient(0, 0, 0, ch);
-      cliffShade.addColorStop(0, isHospital ? 'rgba(16, 22, 38, 0.36)' : 'rgba(14, 19, 32, 0.18)');
-      cliffShade.addColorStop(1, isHospital ? 'rgba(9, 13, 24, 0.72)' : 'rgba(8, 12, 22, 0.64)');
-      ctx.fillStyle = cliffShade;
-      ctx.fillRect(0, 0, cw, ch);
-    } else {
-      ctx.fillStyle = isHospital ? '#1A2133' : '#232B3F';
-      ctx.fillRect(0, 0, cw, ch);
+  // 5. Grounded Expanded Stratified Cliff Skirt & Whitewater Foam Surf Beneath Each Island
+  const dropSteps = isHospital ? [9.5, 4.5] : [13.5, 6.5];
+  for (const outerRimPoly of outerRimPolys) {
+    if (!isHospital) {
+      ctx.save();
+      tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, pxU * ISO_PITCH * 14.5);
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
+      ctx.lineWidth = pxU * 0.9;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
     }
+    for (const stepU of dropSteps) {
+      const dropPx = pxU * ISO_PITCH * stepU;
+      ctx.save();
+      tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, dropPx);
+      ctx.clip();
+      if (cliffTex) {
+        ctx.translate(-globalOffX, -globalOffY);
+        const pat = ctx.createPattern(cliffTex, 'repeat');
+        if (pat) {
+          ctx.fillStyle = pat;
+          ctx.fillRect(globalOffX, globalOffY, cw, ch);
+        }
+        ctx.translate(globalOffX, globalOffY);
+        const cliffShade = ctx.createLinearGradient(0, 0, 0, ch);
+        cliffShade.addColorStop(0, isHospital ? 'rgba(16, 22, 38, 0.36)' : 'rgba(14, 19, 32, 0.18)');
+        cliffShade.addColorStop(1, isHospital ? 'rgba(9, 13, 24, 0.72)' : 'rgba(8, 12, 22, 0.64)');
+        ctx.fillStyle = cliffShade;
+        ctx.fillRect(0, 0, cw, ch);
+      } else {
+        ctx.fillStyle = isHospital ? '#1A2133' : '#232B3F';
+        ctx.fillRect(0, 0, cw, ch);
+      }
+      ctx.restore();
+    }
+
+    // Outer foundation plateau ledge directly hugging outside of perimeter walls
+    ctx.save();
+    tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, pxU * ISO_PITCH * 0.45);
+    ctx.fillStyle = isHospital ? '#283145' : '#3C4A3A';
+    ctx.fill();
+    ctx.strokeStyle = '#12151F';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
     ctx.restore();
   }
 
-  // Outer foundation plateau ledge directly hugging outside of perimeter walls
-  ctx.save();
-  tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, pxU * ISO_PITCH * 0.45);
-  ctx.fillStyle = isHospital ? '#283145' : '#3C4A3A';
-  ctx.fill();
-  ctx.strokeStyle = '#12151F';
-  ctx.lineWidth = 2.6;
-  ctx.stroke();
-  ctx.restore();
-
-  // 6. World Surround Foliage, Mossy Cliff Shelves & Stormy Pine Silhouettes Framing the Perimeter
+  // 6. World Surround Foliage, Mossy Cliff Shelves & Stormy Pine Silhouettes Framing the Twin Clifftops
   const shelfSprite = getProp('fk_cliff_shelf');
   const pineSprite = getProp('fk_cliff_pine');
   const treeSprite = getProp('fk_twisted_tree');
 
   if (!isHospital) {
     const rimShelves: ReadonlyArray<readonly [number, number, number, number, boolean]> = [
-      [-45.0, 9.5, 11.2, 6.4, false],
-      [45.0, 9.5, 11.2, 6.4, true],
-      [-37.0, 20.5, 11.4, 6.4, false],
-      [37.0, 20.5, 11.4, 6.4, true],
-      [-23.5, 25.0, 11.2, 6.2, false],
-      [23.5, 25.0, 11.2, 6.2, true],
-      [-11.5, 29.8, 10.6, 6.0, false],
-      [11.5, 29.8, 10.6, 6.0, true],
-      [0.0, 32.2, 12.2, 6.6, false],
-      [-35.0, -13.2, 10.2, 5.8, false],
-      [35.0, -13.2, 10.2, 5.8, true],
+      [-51.5, 11.5, 11.2, 6.4, false],
+      [50.5, 10.5, 11.2, 6.4, true],
+      [-47.0, 24.5, 11.4, 6.4, false],
+      [45.0, 24.0, 11.4, 6.4, true],
+      [-28.5, 27.0, 11.2, 6.2, false],
+      [27.5, 26.5, 11.2, 6.2, true],
+      [-45.0, -24.5, 10.2, 5.8, false],
+      [44.5, -26.5, 10.2, 5.8, true],
     ];
     for (const [ox, oy, ow, oh, fl] of rimShelves) {
       drawChunkSpriteCentered(ctx, chunk, pxU, shelfSprite, ox, oy, ow, oh, 0.96, 0, fl);
     }
 
     const outerPines: ReadonlyArray<readonly [number, number, number, boolean]> = [
-      [-49.5, -13.0, 9.2, false],
-      [49.5, -13.0, 9.2, true],
-      [-49.0, 14.5, 9.6, true],
-      [49.0, 14.5, 9.6, false],
-      [-35.0, 27.5, 9.4, false],
-      [35.0, 27.5, 9.4, true],
-      [-20.5, -24.5, 8.6, false],
-      [20.5, -24.5, 8.6, true],
+      [-54.0, -14.0, 9.2, false],
+      [53.0, -14.0, 9.2, true],
+      [-54.5, 14.5, 9.6, true],
+      [53.0, 14.5, 9.6, false],
+      [-37.0, 29.0, 9.4, false],
+      [36.0, 28.5, 9.4, true],
+      [-25.5, -29.0, 8.6, false],
+      [40.0, -30.0, 8.6, true],
     ];
     for (const [tx, ty, size, fl] of outerPines) {
       drawChunkSpriteCentered(ctx, chunk, pxU, pineSprite, tx, ty, size, size * 1.15, 0.92, 0, fl);
     }
 
     const cliffTrees: ReadonlyArray<readonly [number, number, number, boolean]> = [
-      [-46.8, -6.5, 7.6, false],
-      [46.8, -6.5, 7.6, true],
-      [-28.0, -19.0, 7.2, false],
-      [28.0, -19.0, 7.2, true],
-      [-16.5, 28.5, 6.8, true],
-      [16.5, 28.5, 6.8, false],
+      [-52.5, -3.5, 7.6, false],
+      [51.5, -3.5, 7.6, true],
+      [-35.0, -28.0, 7.2, false],
+      [19.0, -30.5, 7.2, true],
+      [-18.5, 29.0, 6.8, true],
+      [18.5, 28.5, 6.8, false],
     ];
     for (const [tx, ty, size, fl] of cliffTrees) {
       drawChunkSpriteCentered(ctx, chunk, pxU, treeSprite, tx, ty, size, size * 1.2, 0.9, 0, fl);
@@ -1702,9 +1730,11 @@ function buildSingleChunkCanvas(
   layout: HandcraftedLevelLayout,
   chunk: ArenaChunkCell,
 ): HTMLCanvasElement {
+  const chunkWorldW = Math.max(4, chunk.xMax - chunk.xMin);
+  const chunkWorldH = Math.max(4, chunk.yMax - chunk.yMin);
   const canvas = document.createElement('canvas');
-  canvas.width = CHUNK_CANVAS_W;
-  canvas.height = CHUNK_CANVAS_H;
+  canvas.width = Math.round(chunkWorldW * CHUNK_PX_PER_UNIT);
+  canvas.height = Math.round(chunkWorldH * CHUNK_PX_PER_UNIT * ISO_PITCH);
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
@@ -1724,9 +1754,23 @@ function buildSingleChunkCanvas(
   // 1. Richly Filled-In Sanctuary Twilight Cliff / Storm / Dollhouse / Cyber-Forge Void Surround
   drawOuterAbyssDecorForChunk(ctx, layout, chunk, pxU);
 
-  // 2. Clipped Interior Floor Geometry (1:1 locked to layout.boundaryPolygon)
+  // 2. Clipped Interior Floor Geometry (1:1 locked to islandPolygons or layout.boundaryPolygon)
+  const floorPolys =
+    layout.islandPolygons && layout.islandPolygons.length > 0
+      ? layout.islandPolygons
+      : [layout.boundaryPolygon];
   ctx.save();
-  tracePolyWorldToChunk(ctx, layout.boundaryPolygon, chunk, pxU);
+  ctx.beginPath();
+  for (const poly of floorPolys) {
+    if (poly.length < 3) continue;
+    poly.forEach((pt, idx) => {
+      const sx = (pt.x - chunk.xMin) * pxU;
+      const sy = (pt.y - chunk.yMin) * pxU * ISO_PITCH;
+      if (idx === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    ctx.closePath();
+  }
   ctx.clip();
 
   if (isSteelFlesh) {
@@ -1975,31 +2019,102 @@ function buildSingleChunkCanvas(
     drawHandInkedStormDrain(ctx, chunk, pxU, 8.5, 10.5);
     drawHandInkedStormDrain(ctx, chunk, pxU, -35.0, 18.0);
   } else {
+    // 2D Multi-Tiered Stone Terraces & Walkable Stairs (Bright Sanctuary Clifftop Slate)
+    if (layout.elevationZones && layout.elevationZones.length > 0) {
+      const sortedZones = [...layout.elevationZones].sort((a, b) => a.elevation - b.elevation);
+      for (const zone of sortedZones) {
+        ctx.save();
+        tracePolyWorldToChunk(ctx, zone.polygon, chunk, pxU);
+        ctx.fillStyle =
+          zone.elevation >= 1.8 ? 'rgba(130, 146, 176, 0.24)' : 'rgba(104, 118, 148, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = '#09090D';
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(203, 213, 245, 0.28)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if (layout.stairRamps && layout.stairRamps.length > 0) {
+      for (const ramp of layout.stairRamps) {
+        if (ramp.id.includes('bridge')) continue;
+        const p1 = toC(ramp.x1, ramp.y1);
+        const p2 = toC(ramp.x2, ramp.y2);
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1) continue;
+        const ang = Math.atan2(dy, dx);
+        const wPx = ramp.halfWidth * 2 * pxU;
+        ctx.save();
+        ctx.translate(p1.x, p1.y);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#5D6A82';
+        ctx.strokeStyle = '#09090D';
+        ctx.lineWidth = 2.4;
+        ctx.fillRect(0, -wPx * 0.5, len, wPx);
+        ctx.strokeRect(0, -wPx * 0.5, len, wPx);
+        const treads = Math.max(3, ramp.stepCount);
+        for (let s = 1; s < treads; s += 1) {
+          const sx = (s / treads) * len;
+          ctx.beginPath();
+          ctx.moveTo(sx, -wPx * 0.48);
+          ctx.lineTo(sx, wPx * 0.48);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     // IDENTICAL SIZE (8.2u), ZERO ROTATION, AND IDENTICAL FLAT ISO_PITCH ASPECT FOR BOTH CIRCLES
     const runeSeal = getProp('fk_rune_medallion');
     if (runeSeal) {
-      drawChunkSpriteCentered(ctx, chunk, pxU, runeSeal, 0.0, -14.2, 8.2, 8.2, 0.86, 0);
-      drawChunkSpriteCentered(ctx, chunk, pxU, runeSeal, 0.0, 17.5, 8.2, 8.2, 0.86, 0);
+      drawChunkSpriteCentered(
+        ctx,
+        chunk,
+        pxU,
+        runeSeal,
+        layout.extractionArch.triggerX,
+        layout.extractionArch.triggerY,
+        8.2,
+        8.2,
+        0.86,
+        0,
+      );
+      drawChunkSpriteCentered(
+        ctx,
+        chunk,
+        pxU,
+        runeSeal,
+        layout.spawnPoint.x,
+        layout.spawnPoint.y,
+        8.2,
+        8.2,
+        0.86,
+        0,
+      );
     }
 
     const debrisSprite = getProp('decal_stone_debris');
     const puddleSprite = getProp('decal_puddle');
 
     const rubbleSpots: ReadonlyArray<readonly [number, number, number, number]> = [
-      [35.5, -9.0, 4.2, 0.2],
-      [35.0, 15.0, 4.0, -0.35],
-      [-29.0, 14.0, 3.8, 0.3],
-      [27.5, 13.0, 3.8, -0.4],
-      [-15.5, -14.5, 3.5, 0.7],
-      [16.0, -14.5, 3.5, -0.6],
-      [-32.5, -6.5, 3.5, -0.2],
+      [41.0, -19.0, 4.2, 0.2],
+      [40.0, 17.5, 4.0, -0.35],
+      [-40.0, 17.5, 3.8, 0.3],
+      [29.5, 19.0, 3.8, -0.4],
+      [-26.5, -20.5, 3.5, 0.7],
+      [21.5, -21.5, 3.5, -0.6],
+      [-43.5, -8.5, 3.5, -0.2],
     ];
     for (const [dx, dy, sz, rot] of rubbleSpots) {
       drawChunkSpriteCentered(ctx, chunk, pxU, debrisSprite, dx, dy, sz, sz, 0.86, rot);
     }
-    drawChunkSpriteCentered(ctx, chunk, pxU, puddleSprite, -31.0, 8.0, 3.6, 3.1, 0.56, 0.2);
-    drawHandInkedStormDrain(ctx, chunk, pxU, -10.5, 15.0);
-    drawHandInkedStormDrain(ctx, chunk, pxU, 10.5, 15.0);
+    drawChunkSpriteCentered(ctx, chunk, pxU, puddleSprite, -34.0, 14.0, 3.6, 3.1, 0.56, 0.2);
+    drawHandInkedStormDrain(ctx, chunk, pxU, -14.5, 19.5);
+    drawHandInkedStormDrain(ctx, chunk, pxU, 14.5, 19.5);
   }
 
   // 4. Hand-Inked Organic Flagstone Cracks, Moss Tufts & Rim Crosshatch Shadow (Feed King)
@@ -2040,36 +2155,35 @@ function buildSingleChunkCanvas(
     ctx.restore();
   }
 
-  // Seamless 3D Directional Perimeter Shading:
-  // 1) Cast bottom-right ambient-occlusion wall shadow inward onto the playable floor
-  // 2) Top-left directional key-light 3D stone/wood/steel rim bevel
-  // 3) Crisp #09090D heavy comic contour locking the walkable plateau to its 3D drop skirt
-  ctx.save();
-  ctx.translate(pxU * 0.35, pxU * 0.42);
-  tracePolyWorldToChunk(ctx, layout.boundaryPolygon, chunk, pxU);
-  ctx.strokeStyle = 'rgba(9, 9, 13, 0.56)';
-  ctx.lineWidth = pxU * 1.45;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-  ctx.restore();
+  // Seamless 3D Directional Perimeter Shading across each island polygon:
+  for (const poly of floorPolys) {
+    ctx.save();
+    ctx.translate(pxU * 0.35, pxU * 0.42);
+    tracePolyWorldToChunk(ctx, poly, chunk, pxU);
+    ctx.strokeStyle = 'rgba(9, 9, 13, 0.56)';
+    ctx.lineWidth = pxU * 1.45;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
 
-  ctx.save();
-  tracePolyWorldToChunk(ctx, layout.boundaryPolygon, chunk, pxU);
-  ctx.strokeStyle = isSteelFlesh
-    ? 'rgba(74, 222, 128, 0.28)'
-    : isDollhouse
-      ? 'rgba(216, 180, 254, 0.28)'
-      : isHospital
-        ? 'rgba(147, 197, 253, 0.26)'
-        : 'rgba(203, 213, 245, 0.28)';
-  ctx.lineWidth = pxU * 0.32;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
+    ctx.save();
+    tracePolyWorldToChunk(ctx, poly, chunk, pxU);
+    ctx.strokeStyle = isSteelFlesh
+      ? 'rgba(74, 222, 128, 0.28)'
+      : isDollhouse
+        ? 'rgba(216, 180, 254, 0.28)'
+        : isHospital
+          ? 'rgba(147, 197, 253, 0.26)'
+          : 'rgba(203, 213, 245, 0.28)';
+    ctx.lineWidth = pxU * 0.32;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
 
-  ctx.strokeStyle = '#09090D';
-  ctx.lineWidth = 3.2;
-  ctx.stroke();
-  ctx.restore();
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.restore();
   return canvas;
@@ -2321,8 +2435,11 @@ function drawStandaloneRiver(
   const maxX = Math.max(...pts.map((p) => p.x));
 
   const riverPat = getPatternForCtx(ctx, 'tex_fk_river', 'runtime');
+  const isNSFlow = Math.abs(river.flowDirY) > Math.abs(river.flowDirX);
   if (riverPat) {
-    const flowOrigin = toScreen(simTime * 1.25, Math.sin(simTime * 0.4) * 0.25);
+    const flowOrigin = isNSFlow
+      ? toScreen(Math.sin(simTime * 0.4) * 0.25, simTime * 1.25)
+      : toScreen(simTime * 1.25, Math.sin(simTime * 0.4) * 0.25);
     ctx.save();
     ctx.translate(flowOrigin.x, flowOrigin.y);
     ctx.scale(worldPx / 28, unitY / 28);
@@ -2355,17 +2472,31 @@ function drawStandaloneRiver(
   ctx.lineCap = 'round';
   for (let r = 0; r < 14; r += 1) {
     const t = (simTime * 0.14 + r * 0.071) % 1;
-    const rx = -34 + t * 68;
-    const waveY = Math.cos((rx / 34) * Math.PI * 0.5) * 4.5 - 1.0 + ((r % 3) - 1) * 1.2;
-    const p1 = toScreen(rx - 2.5, waveY);
-    const p2 = toScreen(rx + 2.5, waveY + 0.15);
-    const alpha = Math.sin(t * Math.PI) * (0.12 + beatWave * 0.06);
-    ctx.strokeStyle = `rgba(147, 197, 253, ${alpha.toFixed(3)})`;
-    ctx.lineWidth = Math.max(1.2, worldPx * 0.055);
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.quadraticCurveTo((p1.x + p2.x) * 0.5, p1.y - unitY * 0.22, p2.x, p2.y);
-    ctx.stroke();
+    if (isNSFlow) {
+      const ry = -34 + t * 68;
+      const waveX = Math.sin((ry / 34) * Math.PI * 0.7) * 1.8 + ((r % 3) - 1) * 2.1;
+      const p1 = toScreen(waveX, ry - 2.2);
+      const p2 = toScreen(waveX + 0.2, ry + 2.2);
+      const alpha = Math.sin(t * Math.PI) * (0.14 + beatWave * 0.08);
+      ctx.strokeStyle = `rgba(147, 197, 253, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, worldPx * 0.055);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.quadraticCurveTo(p1.x + worldPx * 0.22, (p1.y + p2.y) * 0.5, p2.x, p2.y);
+      ctx.stroke();
+    } else {
+      const rx = -34 + t * 68;
+      const waveY = Math.cos((rx / 34) * Math.PI * 0.5) * 4.5 - 1.0 + ((r % 3) - 1) * 1.2;
+      const p1 = toScreen(rx - 2.5, waveY);
+      const p2 = toScreen(rx + 2.5, waveY + 0.15);
+      const alpha = Math.sin(t * Math.PI) * (0.12 + beatWave * 0.06);
+      ctx.strokeStyle = `rgba(147, 197, 253, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, worldPx * 0.055);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.quadraticCurveTo((p1.x + p2.x) * 0.5, p1.y - unitY * 0.22, p2.x, p2.y);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 
@@ -2397,12 +2528,116 @@ function drawStandaloneBridgeDeck(
   const bh = br.y - tl.y;
   const midX = (tl.x + br.x) * 0.5;
   const midY = (tl.y + br.y) * 0.5;
+  const isHorizontal = bridge.xMax - bridge.xMin > bridge.yMax - bridge.yMin;
+  const archDrop = unitY * 1.15;
+  const seed = Math.round(bridge.xMin * 7 + bridge.yMin * 13);
+
+  if (isHorizontal) {
+    // East-West horizontal stone arch bridge (Feed King North & South twin bridges)
+    const railH = Math.max(10, bridge.leftParapet.halfH * 2 * unitY);
+    ctx.save();
+
+    // 1. Cast bridge shadow on water south of span
+    ctx.fillStyle = 'rgba(7, 9, 16, 0.68)';
+    ctx.beginPath();
+    ctx.ellipse(midX, midY + unitY * 0.72, bw * 0.52, bh * 0.54, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Submerged stone arch abutments jutting into N-S river
+    for (const pierFrac of [0.28, 0.72]) {
+      const px = tl.x + bw * pierFrac;
+      for (const side of [-1, 1]) {
+        const py = side < 0 ? tl.y - railH * 0.35 : br.y + railH * 0.35;
+        ctx.fillStyle = '#313B4F';
+        ctx.strokeStyle = '#09090D';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(px, py + side * unitY * 0.25, worldPx * 0.9, unitY * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // 3. Arched stone deck clipped cleanly
+    const deckPat = getPatternForCtx(ctx, 'tex_fk_floor', 'runtime');
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(tl.x, tl.y, bw, bh);
+    ctx.clip();
+    if (deckPat) {
+      const patOrigin = toScreen(0, 0);
+      const scale = worldPx / CHUNK_PX_PER_UNIT;
+      ctx.save();
+      ctx.translate(patOrigin.x, patOrigin.y);
+      ctx.scale(scale, scale * ISO_PITCH);
+      ctx.fillStyle = deckPat;
+      ctx.fillRect(
+        (tl.x - patOrigin.x) / scale - 10,
+        (tl.y - patOrigin.y) / (scale * ISO_PITCH) - 10,
+        bw / scale + 20,
+        bh / (scale * ISO_PITCH) + 20,
+      );
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#5B677E';
+      ctx.fillRect(tl.x, tl.y, bw, bh);
+    }
+
+    const crownGrad = ctx.createLinearGradient(tl.x, 0, br.x, 0);
+    crownGrad.addColorStop(0, 'rgba(12, 16, 28, 0.24)');
+    crownGrad.addColorStop(0.5, 'rgba(203, 213, 225, 0.14)');
+    crownGrad.addColorStop(1, 'rgba(12, 16, 28, 0.24)');
+    ctx.fillStyle = crownGrad;
+    ctx.fillRect(tl.x, tl.y, bw, bh);
+
+    // W/E stone approach risers
+    const stepW = worldPx * 0.8;
+    for (let s = 1; s <= 3; s += 1) {
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      traceHandInkedLine(ctx, tl.x + s * stepW, tl.y, tl.x + s * stepW, br.y, seed + s, 2.0, 12, true);
+      ctx.stroke();
+      ctx.beginPath();
+      traceHandInkedLine(ctx, br.x - s * stepW, tl.y, br.x - s * stepW, br.y, seed + 20 + s, 2.0, 12, true);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Heavy deck curb borders + North & South masonry parapets
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(tl.x, tl.y, bw, bh);
+
+    for (const paraY of [tl.y - railH * 0.9, br.y - railH * 0.2]) {
+      const blocks = 6;
+      const blockW = bw / blocks;
+      for (let b = 0; b < blocks; b += 1) {
+        const bx = tl.x + b * blockW;
+        const crumble = (hash2D(b, seed, 9) - 0.5) * 4;
+        ctx.fillStyle = b % 2 === 0 ? '#65728A' : '#58647B';
+        ctx.strokeStyle = '#09090D';
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(bx, paraY + crumble, blockW, railH);
+        ctx.strokeRect(bx, paraY + crumble, blockW, railH);
+      }
+    }
+
+    const foamPulse = 0.55 + 0.45 * Math.sin(simTime * 3.1 + bridge.yMin);
+    ctx.strokeStyle = `rgba(186, 230, 253, ${(0.28 * foamPulse).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.5, worldPx * 0.06);
+    ctx.beginPath();
+    ctx.moveTo(midX - bw * 0.28, br.y + unitY * 0.35);
+    ctx.quadraticCurveTo(midX, br.y + unitY * 0.85, midX + bw * 0.28, br.y + unitY * 0.35);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
   const railW = bridge.leftParapet.halfW * 2 * worldPx;
   const outerL = tl.x - railW;
   const outerR = br.x + railW;
   const outerW = outerR - outerL;
-  const archDrop = unitY * 1.15;
-  const seed = Math.round(bridge.xMin * 7 + bridge.yMin * 13);
   const waistBow = Math.min(worldPx * 0.34, bw * 0.06);
 
   // Helper returning gentle arched/bowed X edge at normalized Y t in [0..1]
@@ -3175,15 +3410,15 @@ export interface DecorativeDepthProp {
 }
 
 const FEED_KING_DECOR_PROPS: ReadonlyArray<DecorativeDepthProp> = [
-  { kind: 'brazier', x: -8.2, y: -22.2, phase: 0.0 },
-  { kind: 'brazier', x: 8.2, y: -22.2, phase: 1.4 },
-  { kind: 'brazier', x: -41.2, y: -4.5, phase: 2.7 },
-  { kind: 'brazier', x: 41.2, y: 4.5, phase: 4.1 },
-  { kind: 'brazier', x: -7.2, y: 26.8, phase: 5.2 },
-  { kind: 'brazier', x: 7.2, y: 26.8, phase: 3.3 },
+  { kind: 'brazier', x: -42.0, y: -19.5, phase: 0.0 },
+  { kind: 'brazier', x: -43.0, y: 18.0, phase: 1.4 },
+  { kind: 'brazier', x: 41.5, y: -21.0, phase: 2.7 },
+  { kind: 'brazier', x: 42.0, y: 17.5, phase: 4.1 },
+  { kind: 'brazier', x: -11.0, y: -18.0, phase: 5.2 },
+  { kind: 'brazier', x: 11.0, y: 18.0, phase: 3.3 },
   // Gnarled bare Sanctuary cliffside trees framing the outer bastions
-  { kind: 'twisted_tree', x: -46.2, y: -11.0, phase: 0, scale: 0.96 },
-  { kind: 'twisted_tree', x: 46.2, y: -11.0, phase: 0, scale: 0.96, flipX: true },
+  { kind: 'twisted_tree', x: -53.5, y: -14.5, phase: 0, scale: 0.96 },
+  { kind: 'twisted_tree', x: 52.5, y: -14.5, phase: 0, scale: 0.96, flipX: true },
 ];
 
 const FATEFUL_DECOR_PROPS: ReadonlyArray<DecorativeDepthProp> = [
@@ -4746,11 +4981,11 @@ export function isPointInsideAnyBarrier(
   y: number,
   layout: HandcraftedLevelLayout,
 ): boolean {
-  if (!isPointInsidePolygon(x, y, layout.boundaryPolygon)) return true;
+  if (!isPointInsideWalkableRegion(x, y, layout, 0.25)) return true;
   for (const rv of layout.riverZones) {
     if (isPointInsidePolygon(x, y, rv.polygon)) {
       const onBridge = layout.bridgeSpans.some(
-        (b) => x >= b.xMin && x <= b.xMax && y >= b.yMin && y <= b.yMax,
+        (b) => x >= b.xMin - 0.2 && x <= b.xMax + 0.2 && y >= b.yMin - 0.2 && y <= b.yMax + 0.2,
       );
       if (!onBridge) return true;
     }

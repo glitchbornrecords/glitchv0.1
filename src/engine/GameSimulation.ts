@@ -53,15 +53,17 @@ import {
   applyObstacleAvoidance,
   doesSegmentCrossAnyBarrier,
   findNearestRoom,
+  getElevationAtWorld,
   getLevelLayout,
   getNextRoomWaypoint,
   HandcraftedLevelLayout,
   isPointInsidePolygon,
+  isPointInsideWalkableRegion,
   LevelObstacleSpec,
   LevelPoint,
-  pickJaggedEdgeIncursionPoint,
+  pickJaggedEdgeIncursionPointForLayout,
   resolveAllLevelGeometry,
-  resolvePolygonBoundaryCollision,
+  resolveLayoutBoundaryCollision,
 } from '../data/levelLayouts';
 import { AudioConductor } from './AudioConductor';
 import { ThreeWorldRenderer } from './ThreeWorldRenderer';
@@ -229,6 +231,10 @@ interface EnemyEntity {
   bossBeamTickCd: number;
   bossPulseWavesLeft: number;
   bossPulseWaveCd: number;
+  attackAnimTimer: number;
+  attackAnimDuration: number;
+  attackAnimAngle: number;
+  attackAnimKind?: 'lunge' | 'cast' | 'slam' | 'summon';
 }
 
 interface Projectile {
@@ -414,6 +420,11 @@ export class GameSimulation {
   private playerHitFlash = 0;
   private walkPhase = 0;
   private heroFacingRight = true;
+  private heroAttackTimer = 0;
+  private heroAttackDuration = 0.24;
+  private heroAttackAngle = 0;
+  private heroAttackSkill = 'GlitchBolt';
+  private heroBoostAnimTimer = 0;
   private blueBotAngle = 0;
   private blueBotShotTimer = 0;
 
@@ -657,6 +668,7 @@ export class GameSimulation {
   private shakeMag = 0;
   private hitStopTimer = 0;
   private vhsFx = new VhsBroadcastFx();
+  private inspectorEnabled = false;
   private runActive = false;
   private ended = false;
 
@@ -718,6 +730,15 @@ export class GameSimulation {
 
   public setTrainingMode(enabled: boolean): void {
     this.isTrainingRun = enabled;
+  }
+
+  public toggleInspector(): boolean {
+    this.inspectorEnabled = !this.inspectorEnabled;
+    return this.inspectorEnabled;
+  }
+
+  public isInspectorEnabled(): boolean {
+    return this.inspectorEnabled;
   }
 
   public triggerVhsBurst(
@@ -911,6 +932,8 @@ export class GameSimulation {
     this.conduitPlayerZapCd = 0;
     this.floatingTexts = [];
     this.heroFacingRight = true;
+    this.heroAttackTimer = 0;
+    this.heroBoostAnimTimer = 0;
     this.pickups = [];
     this.shrines = [];
     this.combatLog = [];
@@ -1143,6 +1166,8 @@ export class GameSimulation {
     y: number,
     entityRadius: number,
     wallMargin: number,
+    prevX?: number,
+    prevY?: number,
   ): { x: number; y: number } {
     const resolved = resolveAllLevelGeometry(
       x,
@@ -1150,16 +1175,17 @@ export class GameSimulation {
       entityRadius,
       wallMargin,
       this.currentLayout,
+      prevX !== undefined || prevY !== undefined ? { prevX, prevY } : undefined,
     );
     return { x: resolved.x, y: resolved.y };
   }
 
   private clampToCrypt(x: number, y: number, margin = 1.0): { x: number; y: number } {
-    return resolvePolygonBoundaryCollision(x, y, margin, this.boundaryPoints);
+    return resolveLayoutBoundaryCollision(x, y, margin, this.currentLayout);
   }
 
   private clampInsideArena(x: number, y: number, margin = 1.0): { x: number; y: number } {
-    return resolvePolygonBoundaryCollision(x, y, margin, this.boundaryPoints);
+    return resolveLayoutBoundaryCollision(x, y, margin, this.currentLayout);
   }
 
   private findClearPosition(x: number, y: number, radius = 0.65, margin = 1.25): { x: number; y: number } {
@@ -1186,9 +1212,9 @@ export class GameSimulation {
 
   private isInsideCrypt(x: number, y: number, margin = 1.1): boolean {
     if (isPointInsideAnyBarrier(x, y, this.currentLayout)) return false;
-    if (!isPointInsidePolygon(x, y, this.boundaryPoints)) return false;
+    if (!isPointInsideWalkableRegion(x, y, this.currentLayout, 0.2)) return false;
     if (margin <= 0.05) return true;
-    return !resolvePolygonBoundaryCollision(x, y, margin, this.boundaryPoints).collided;
+    return !resolveLayoutBoundaryCollision(x, y, margin, this.currentLayout).collided;
   }
 
   private initFogGrid(): void {
@@ -1960,6 +1986,7 @@ export class GameSimulation {
       }
     }
 
+    this.heroBoostAnimTimer = 0.36;
     const boostMult = this.getBoostPowerMult() * (isOnBeat ? 1.25 : 1.0);
 
     switch (this.equippedBoost) {
@@ -2484,6 +2511,8 @@ export class GameSimulation {
     this.smoothCamY += (this.py + this.camLookY - this.smoothCamY) * camLerp;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.playerHitFlash > 0) this.playerHitFlash -= dt;
+    if (this.heroAttackTimer > 0) this.heroAttackTimer = Math.max(0, this.heroAttackTimer - dt);
+    if (this.heroBoostAnimTimer > 0) this.heroBoostAnimTimer = Math.max(0, this.heroBoostAnimTimer - dt);
     if (this.boostCooldown > 0) this.boostCooldown = Math.max(0, this.boostCooldown - dt);
     if (this.overclockTimer > 0) this.overclockTimer -= dt;
     if (this.mythicOverdriveTimer > 0) this.mythicOverdriveTimer -= dt;
@@ -2566,6 +2595,8 @@ export class GameSimulation {
     if (this.reflexSurgeTimer > 0) spd *= 1.25;
     if (inGravityWell) spd *= 0.82;
 
+    const prevPx = this.px;
+    const prevPy = this.py;
     if (Math.hypot(this.moveX, this.moveY) > 0.05) {
       const moveDx = this.moveX * spd * dt;
       const moveDy = this.moveY * spd * dt;
@@ -2611,7 +2642,7 @@ export class GameSimulation {
         this.overclockEchoTrail.splice(ti, 1);
       }
     }
-    this.resolvePlayerBounds();
+    this.resolvePlayerBounds(prevPx, prevPy);
 
     // Tape 04 Live Circuit Conduits: rhythmic 136 BPM floor rails shock careless footing
     if (
@@ -2774,10 +2805,10 @@ export class GameSimulation {
     }
   }
 
-  private resolvePlayerBounds(): void {
-    // Allow crisp snag-free clearance through hospital doors, stretcher corners, and across river bridges
+  private resolvePlayerBounds(prevX?: number, prevY?: number): void {
+    // Allow crisp snag-free clearance through hospital doors, stretcher corners, across river bridges, and enforce stair/ramp tier climbing
     const edgeMargin = this.currentLayout.renderMode === 'painted_clifftop' ? 0.42 : 0.48;
-    const resolved = this.resolveAllSolidGeometry(this.px, this.py, 0.5, edgeMargin);
+    const resolved = this.resolveAllSolidGeometry(this.px, this.py, 0.5, edgeMargin, prevX, prevY);
     this.px = resolved.x;
     this.py = resolved.y;
   }
@@ -3076,7 +3107,7 @@ export class GameSimulation {
   }
 
   private spawnEdgeIncursionPack(count: number, hpBoost = 1, customLog?: string): void {
-    const edgePt = pickJaggedEdgeIncursionPoint(this.boundaryPoints, this.px, this.py);
+    const edgePt = pickJaggedEdgeIncursionPointForLayout(this.currentLayout, this.px, this.py);
     const spawnPos = this.findClearPosition(edgePt.spawnX, edgePt.spawnY, 1.0, 1.4);
     this.vfx.push({
       kind: 'edgeRift',
@@ -3206,6 +3237,10 @@ export class GameSimulation {
       bossBeamTickCd: 0,
       bossPulseWavesLeft: 0,
       bossPulseWaveCd: 0,
+      attackAnimTimer: 0,
+      attackAnimDuration: 0.3,
+      attackAnimAngle: Math.atan2(this.py - safe.y, this.px - safe.x),
+      attackAnimKind: undefined,
     });
     // Glitch Rift spawn portal flash
     this.vfx.push({
@@ -3613,9 +3648,19 @@ export class GameSimulation {
     }
   }
 
+  private triggerHeroAttackAnim(angle: number, skillKey: string, duration = 0.24): void {
+    this.heroAttackAngle = angle;
+    this.heroAttackSkill = skillKey;
+    this.heroAttackDuration = duration;
+    this.heroAttackTimer = duration;
+    if (Math.cos(angle) > 0.14) this.heroFacingRight = true;
+    else if (Math.cos(angle) < -0.14) this.heroFacingRight = false;
+  }
+
   private fireGlitchBolt(target: EnemyEntity, echoMult: number): void {
     const mod = this.skillMods.GlitchBolt;
     const ang = Math.atan2(target.y - this.py, target.x - this.px);
+    this.triggerHeroAttackAnim(ang, 'GlitchBolt', 0.22);
     const wasSpellblade = this.spellbladeCharged;
     const dmg =
       this.getMagicAtk() *
@@ -3658,6 +3703,7 @@ export class GameSimulation {
     if (consumedStacks > 0) this.momentumStacks = 0;
 
     const ang = Math.atan2(target.y - this.py, target.x - this.px);
+    this.triggerHeroAttackAnim(ang, 'PhysicalStab', 0.26);
     const reach = this.getPhysicalStabReach(consumedStacks);
     // Tight 90-degree front cone (±45° = Math.PI * 0.25) unless upgraded to Wide Arc or Whirlwind
     const halfCone = mod.whirlwind ? Math.PI : mod.wideArc ? Math.PI * 0.42 : Math.PI * 0.25;
@@ -3754,6 +3800,9 @@ export class GameSimulation {
   }
 
   private fireVoidSpark(first: EnemyEntity, echoMult: number, overrideBounces?: number, originX?: number, originY?: number): void {
+    if (!overrideBounces) {
+      this.triggerHeroAttackAnim(Math.atan2(first.y - this.py, first.x - this.px), 'VoidSpark', 0.24);
+    }
     const mod = this.skillMods.VoidSpark;
     const chains = overrideBounces ? 1 : mod.doubleCast ? 2 : 1;
     const bounces = overrideBounces ?? 3 + this.voidSparkExtraBounces + mod.bounces;
@@ -3868,6 +3917,7 @@ export class GameSimulation {
   }
 
   private fireEmberHex(target: EnemyEntity, echoMult: number): void {
+    this.triggerHeroAttackAnim(Math.atan2(target.y - this.py, target.x - this.px), 'EmberHex', 0.24);
     const mod = this.skillMods.EmberHex;
     const radius = 1.95 * this.getAreaScale('EmberHex');
     const wasSpellblade = this.spellbladeCharged;
@@ -3917,6 +3967,7 @@ export class GameSimulation {
   private fireBlightOrb(target: EnemyEntity, echoMult: number): void {
     const mod = this.skillMods.BlightOrb;
     const ang = Math.atan2(target.y - this.py, target.x - this.px);
+    this.triggerHeroAttackAnim(ang, 'BlightOrb', 0.24);
     const wasSpellblade = this.spellbladeCharged;
     const dmg =
       this.getMagicAtk() *
@@ -3953,6 +4004,7 @@ export class GameSimulation {
   }
 
   private fireRiftPulse(echoMult: number): void {
+    this.triggerHeroAttackAnim(Math.atan2(this.aimY, this.aimX), 'RiftPulse', 0.28);
     const mod = this.skillMods.RiftPulse;
     const radius = (3.8 + this.riftExtraRadius * 2) * this.getAreaScale('RiftPulse');
     const gravity = mod.pullInward || this.hasMythic('EventHorizon');
@@ -4119,6 +4171,7 @@ export class GameSimulation {
     const isMythicRail = this.hasMythic('ExecutionerRail') && this.rivetShotCount % 3 === 0;
     const isArcRail = this.hasKeystone('ks_arc_rail') && this.rivetShotCount % 3 === 0;
     const ang = Math.atan2(target.y - this.py, target.x - this.px);
+    this.triggerHeroAttackAnim(ang, 'RivetShot', 0.22);
     const dmg =
       this.getPhysAtk() *
       CORE_SKILLS.RivetShot.baseDamageScale *
@@ -4182,6 +4235,7 @@ export class GameSimulation {
     if (consumedStacks > 0) this.momentumStacks = 0;
 
     const ang = Math.atan2(target.y - this.py, target.x - this.px);
+    this.triggerHeroAttackAnim(ang, 'CableLash', 0.28);
     const halfCone = mod.whirlwind ? Math.PI : (100 * Math.PI) / 180;
     const dmg =
       this.getPhysAtk() *
@@ -4520,7 +4574,7 @@ export class GameSimulation {
         },
       );
       const hitPerimeterWall =
-        !isPointInsidePolygon(p.x, p.y, this.boundaryPoints) || projBarrierHit.collided;
+        !isPointInsideWalkableRegion(p.x, p.y, this.currentLayout, 0.25) || projBarrierHit.collided;
       const hitInteriorCover = false;
 
       if (hitPerimeterWall || hitInteriorCover) {
@@ -5290,6 +5344,7 @@ export class GameSimulation {
       }
 
       if (e.hitFlash > 0) e.hitFlash -= dt;
+      if (e.attackAnimTimer > 0) e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt);
       if (e.armorMeltTimer > 0) e.armorMeltTimer -= dt;
       if (e.tetherTimer > 0) e.tetherTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
@@ -5463,6 +5518,7 @@ export class GameSimulation {
           e.casterAimTimer -= dt;
           moveSpd *= 0.25;
           if (e.casterAimTimer <= 0) {
+            this.triggerEnemyAttackAnim(e, e.casterAimAngle, 'cast', 0.26);
             this.spawnEnemyProjectile(e.x, e.y, e.casterAimAngle, 6.9, e.damage * 0.85);
           }
         } else if (e.attackCooldown <= 0 && dist < 11.2) {
@@ -5476,6 +5532,8 @@ export class GameSimulation {
           e.telegraphTimer -= dt;
           moveSpd *= 0.14;
           if (e.telegraphTimer <= 0) {
+            const lungeAng = Math.atan2(e.telegraphY - e.y, e.telegraphX - e.x);
+            this.triggerEnemyAttackAnim(e, lungeAng, 'lunge', 0.34);
             this.vfx.push({
               kind: 'ring',
               x: e.telegraphX,
@@ -5493,9 +5551,11 @@ export class GameSimulation {
             const stepDy = totalLungeY / lungeSteps;
             const stepLen = Math.hypot(stepDx, stepDy);
             for (let ls = 0; ls < lungeSteps; ls += 1) {
+              const prevStepX = e.x;
+              const prevStepY = e.y;
               const candX = e.x + stepDx;
               const candY = e.y + stepDy;
-              const stepRes = this.resolveAllSolidGeometry(candX, candY, e.hitRadius, 0.85);
+              const stepRes = this.resolveAllSolidGeometry(candX, candY, e.hitRadius, 0.85, prevStepX, prevStepY);
               e.x = stepRes.x;
               e.y = stepRes.y;
               if (stepLen > 0.01 && Math.hypot(stepRes.x - candX, stepRes.y - candY) > stepLen * 0.45) {
@@ -5596,6 +5656,8 @@ export class GameSimulation {
         dirY = fy * 0.35 + tanY * 0.95;
       }
 
+      const prevEx = e.x;
+      const prevEy = e.y;
       const norm = Math.hypot(dirX, dirY) || 1;
       e.vx = (dirX / norm) * moveSpd;
       e.vy = (dirY / norm) * moveSpd;
@@ -5617,8 +5679,8 @@ export class GameSimulation {
         }
       }
 
-      // Slide cleanly around fixed pillars, archway jamb columns, interior walls & sculpted outer cliff walls
-      const resolvedE = this.resolveAllSolidGeometry(e.x, e.y, e.hitRadius, 0.85);
+      // Slide cleanly around fixed pillars, archway jamb columns, interior walls, sheer cliff rims & sculpted outer cliff walls
+      const resolvedE = this.resolveAllSolidGeometry(e.x, e.y, e.hitRadius, 0.85, prevEx, prevEy);
       e.x = resolvedE.x;
       e.y = resolvedE.y;
 
@@ -6320,6 +6382,7 @@ export class GameSimulation {
           // Capped DoomscrollDrone summon
           e.bossSummonCd = 9.0;
           e.attackCooldown = e.isEnraged ? 2.1 : 2.8;
+          this.triggerEnemyAttackAnim(e, Math.atan2(dy, dx), 'summon', 0.42);
           const summonCount = e.isEnraged ? 3 : 2;
           for (let k = 0; k < summonCount; k += 1) {
             const a = (k / summonCount) * Math.PI * 2 + this.simTime;
@@ -6733,6 +6796,20 @@ export class GameSimulation {
     return moveSpd;
   }
 
+  private triggerEnemyAttackAnim(
+    e: EnemyEntity,
+    angle: number,
+    kind: 'lunge' | 'cast' | 'slam' | 'summon',
+    duration = 0.34,
+  ): void {
+    e.attackAnimAngle = angle;
+    e.attackAnimKind = kind;
+    e.attackAnimDuration = duration;
+    e.attackAnimTimer = duration;
+    if (Math.cos(angle) > 0.14) e.facingRight = true;
+    else if (Math.cos(angle) < -0.14) e.facingRight = false;
+  }
+
   private executeBossTelegraphRelease(
     e: EnemyEntity,
     kind: EnemyEntity['bossTelegraphKind'],
@@ -6740,6 +6817,34 @@ export class GameSimulation {
     dy: number,
     dist: number,
   ): void {
+    if (kind) {
+      const aimAng = Math.atan2(dy, dx);
+      if (
+        kind === 'dash_lunge' ||
+        kind === 'bonesaw_dash' ||
+        kind === 'pendulum_sweep' ||
+        kind === 'toybox_ambush' ||
+        kind === 'seismic_leap' ||
+        kind === 'psychonaut_teleport'
+      ) {
+        this.triggerEnemyAttackAnim(e, aimAng, 'lunge', 0.38);
+      } else if (
+        kind === 'broadcast_beam' ||
+        kind === 'cross_laser' ||
+        kind === 'marionette_lasers' ||
+        kind === 'dragon_breath' ||
+        kind === 'ekg_crosswave' ||
+        kind === 'needle_volley' ||
+        kind === 'twin_claw'
+      ) {
+        this.triggerEnemyAttackAnim(e, aimAng, 'cast', 0.36);
+      } else if (kind === 'magnetic_pull' || kind === 'gravity_well_drop') {
+        this.triggerEnemyAttackAnim(e, aimAng, 'summon', 0.38);
+      } else {
+        this.triggerEnemyAttackAnim(e, aimAng, 'slam', 0.42);
+      }
+    }
+
     switch (kind) {
       case 'dash_lunge': {
         const ang = Math.atan2(e.telegraphY - e.y, e.telegraphX - e.x);
@@ -7666,6 +7771,7 @@ export class GameSimulation {
         arenaRadius: this.maxCryptRadius,
         visionRadius: VISION_RADIUS,
         boundaryPoints: this.boundaryPoints,
+        islands: this.currentLayout.islandPolygons,
         exploredCells: this.cachedExploredCells,
         enemies: this.enemies
           .filter((e) => e.isBoss || Math.hypot(e.x - this.px, e.y - this.py) <= VISION_RADIUS + 1.2)
@@ -7693,6 +7799,17 @@ export class GameSimulation {
           : null,
         rivers: this.currentLayout.riverZones.map((r) => r.polygon),
         bridges: this.currentLayout.bridgeSpans.map((b) => b.deckPolygon),
+        elevationZones: (this.currentLayout.elevationZones ?? []).map((ez) => ({
+          elevation: ez.elevation,
+          polygon: ez.polygon,
+        })),
+        stairRamps: (this.currentLayout.stairRamps ?? []).map((sr) => ({
+          x1: sr.x1,
+          y1: sr.y1,
+          x2: sr.x2,
+          y2: sr.y2,
+          halfWidth: sr.halfWidth,
+        })),
         obstacles: this.currentLayout.obstacles
           .filter((o) => o.role !== 'bridge_parapet')
           .map((o) => ({
@@ -7896,6 +8013,14 @@ export class GameSimulation {
       x: camX + wx * worldPx,
       y: camY + wy * worldPx * ISO_PITCH,
     });
+    const elevScreenFactor = Math.sqrt(Math.max(0.01, 1 - ISO_PITCH * ISO_PITCH));
+    const toScreenElevated = (wx: number, wy: number, extraZ = 0) => {
+      const wz = getElevationAtWorld(wx, wy, this.currentLayout) + extraZ;
+      return {
+        x: camX + wx * worldPx,
+        y: camY + wy * worldPx * ISO_PITCH - wz * worldPx * elevScreenFactor,
+      };
+    };
 
     // Beat-synced musical energy pulse driven directly by songTime
     const bpm = this.track?.bpm ?? 140;
@@ -7969,13 +8094,13 @@ export class GameSimulation {
 
     // 2. Ground Zones (Animated Acid Mist, Magma Fissures, Lightning Pylon, Ember Delay)
     for (const z of this.zones) {
-      drawGroundZoneAnimated(ctx, z, toScreen, this.simTime);
+      drawGroundZoneAnimated(ctx, z, toScreenElevated, this.simTime);
     }
 
     // 2.1 Dynamic Da Brig Psychonaut Gravity Wells (temporary boss-dropped cosmic warp rings)
     if (this.dynamicGravityWells.length > 0) {
       for (const gw of this.dynamicGravityWells) {
-        const gp = toScreen(gw.x, gw.y);
+        const gp = toScreenElevated(gw.x, gw.y);
         const rx = gw.radius * worldPx;
         const ry = gw.radius * worldPx * ISO_PITCH;
         const fade = Math.min(1, gw.life / 1.0);
@@ -8019,12 +8144,12 @@ export class GameSimulation {
         this.halfwayPortal.charge,
         this.simTime,
         beatWave,
-        toScreen,
+        toScreenElevated,
         worldPx,
       );
     } else {
       const arch = this.currentLayout.extractionArch;
-      const tp = toScreen(arch.triggerX, arch.triggerY);
+      const tp = toScreenElevated(arch.triggerX, arch.triggerY);
       const rx = 2.9 * worldPx;
       const ry = 2.9 * worldPx * ISO_PITCH;
       ctx.save();
@@ -8090,8 +8215,8 @@ export class GameSimulation {
         this.pickups.find((p) => p.kind === 'chest') ??
         this.shrines.find((s) => !s.activated);
       if (targetLandmark) {
-        const hs = toScreen(this.px, this.py);
-        const ts = toScreen(targetLandmark.x, targetLandmark.y);
+        const hs = toScreenElevated(this.px, this.py);
+        const ts = toScreenElevated(targetLandmark.x, targetLandmark.y);
         const tdx = ts.x - hs.x;
         const tdy = ts.y - hs.y;
         const td = Math.hypot(tdx, tdy);
@@ -8116,7 +8241,7 @@ export class GameSimulation {
 
     // 3. Gothic Blood-Obsidian Risk Shrines (Approach Preview Ring + 2.5s Charge Arc + Painted Altar)
     for (const s of this.shrines) {
-      const sp = toScreen(s.x, s.y);
+      const sp = toScreenElevated(s.x, s.y);
       const ringRx = 2.4 * worldPx;
       const ringRy = 2.4 * worldPx * ISO_PITCH;
       const distToHero = Math.hypot(this.px - s.x, this.py - s.y);
@@ -8234,7 +8359,7 @@ export class GameSimulation {
       'rgba(225, 29, 72, 0)',
     );
     for (const h of this.afkHazards) {
-      const hp = toScreen(h.x, h.y);
+      const hp = toScreenElevated(h.x, h.y);
       const hrx = h.radius * worldPx;
       const hry = h.radius * worldPx * ISO_PITCH;
       const pct = Math.max(0.08, Math.min(1, 1 - h.timer / Math.max(0.1, h.maxTimer)));
@@ -8257,7 +8382,7 @@ export class GameSimulation {
 
     for (const e of this.enemies) {
       if (e.telegraphTimer > 0 && e.telegraphRadius > 0) {
-        const tp = toScreen(e.telegraphX, e.telegraphY);
+        const tp = toScreenElevated(e.telegraphX, e.telegraphY);
         const trx = e.telegraphRadius * worldPx;
         const try_ = e.telegraphRadius * worldPx * ISO_PITCH;
         const chargePct = Math.max(
@@ -8289,7 +8414,7 @@ export class GameSimulation {
           e.bossTelegraphKind === 'psychonaut_teleport' ||
           e.bossTelegraphKind === 'dragon_breath'
         ) {
-          const ep = toScreen(e.x, e.y);
+          const ep = toScreenElevated(e.x, e.y);
           ctx.setLineDash([8, 6]);
           ctx.lineWidth = 2.6;
           ctx.strokeStyle =
@@ -8319,7 +8444,7 @@ export class GameSimulation {
             const beamLen = e.bossTelegraphKind === 'marionette_lasers' ? 12.0 : 11.2;
             for (let a = 0; a < arms; a += 1) {
               const ang = e.bossBeamAngle + (a / arms) * Math.PI * 2;
-              const end = toScreen(e.x + Math.cos(ang) * beamLen, e.y + Math.sin(ang) * beamLen);
+              const end = toScreenElevated(e.x + Math.cos(ang) * beamLen, e.y + Math.sin(ang) * beamLen);
               ctx.beginPath();
               ctx.moveTo(ep.x, ep.y - 24);
               ctx.lineTo(end.x, end.y - 24);
@@ -8327,7 +8452,7 @@ export class GameSimulation {
             }
           } else if (e.bossTelegraphKind === 'broadcast_beam' || e.bossTelegraphKind === 'dragon_breath') {
             const beamLen = e.bossTelegraphKind === 'dragon_breath' ? 11.4 : 11.8;
-            const end = toScreen(
+            const end = toScreenElevated(
               e.x + Math.cos(e.bossBeamAngle) * beamLen,
               e.y + Math.sin(e.bossBeamAngle) * beamLen,
             );
@@ -8354,7 +8479,7 @@ export class GameSimulation {
           e.bossActiveKind === 'marionette_lasers' ||
           e.bossActiveKind === 'dragon_breath')
       ) {
-        const ep = toScreen(e.x, e.y);
+        const ep = toScreenElevated(e.x, e.y);
         const isMarionette = e.bossActiveKind === 'marionette_lasers';
         const isDragonBreath = e.bossActiveKind === 'dragon_breath';
         const arms = isMarionette
@@ -8377,7 +8502,7 @@ export class GameSimulation {
         ctx.lineCap = 'round';
         for (let a = 0; a < arms; a += 1) {
           const ang = e.bossBeamAngle + (a / arms) * Math.PI * 2;
-          const end = toScreen(e.x + Math.cos(ang) * len, e.y + Math.sin(ang) * len);
+          const end = toScreenElevated(e.x + Math.cos(ang) * len, e.y + Math.sin(ang) * len);
           ctx.strokeStyle = isDragonBreath
             ? 'rgba(239, 68, 68, 0.44)'
             : isMarionette
@@ -8415,8 +8540,8 @@ export class GameSimulation {
       }
 
       if (e.casterAimTimer > 0) {
-        const ep = toScreen(e.x, e.y);
-        const end = toScreen(
+        const ep = toScreenElevated(e.x, e.y);
+        const end = toScreenElevated(
           e.x + Math.cos(e.casterAimAngle) * 10.5,
           e.y + Math.sin(e.casterAimAngle) * 10.5,
         );
@@ -8439,7 +8564,7 @@ export class GameSimulation {
         continue;
       }
       if (p.kind === 'chest') {
-        const cp = toScreen(p.x, p.y);
+        const cp = toScreenElevated(p.x, p.y);
         const beamColor = p.isBossChest ? '#FF4D94' : '#C084FC';
         const beamSecondary = p.isBossChest ? '#FBBF24' : '#A855F7';
         ctx.save();
@@ -8461,7 +8586,7 @@ export class GameSimulation {
         this.drawRadialStamp(ctx, chestStamp, cp.x, cp.y + 4, auraRx, auraRy, 1);
         ctx.restore();
       }
-      drawPickupAnimated(ctx, p, toScreen, this.simTime, getGothicUnitSprite('vault_chest', biomeTheme));
+      drawPickupAnimated(ctx, p, toScreenElevated, this.simTime, getGothicUnitSprite('vault_chest', biomeTheme));
     }
 
     // 6. Y-Sorted 2.5D World Renderables (Built-In Procedural Planters, Harmonized ER Beds, Units, Hero & Little Bot)
@@ -8489,7 +8614,7 @@ export class GameSimulation {
         drawList.push({
           y: getStandaloneObjectDepthY(lob),
           draw: () => {
-            drawPaintedDepthObstacle(ctx, lob, toScreen, worldPx, heroPt, this.simTime);
+            drawPaintedDepthObstacle(ctx, lob, toScreenElevated, worldPx, heroPt, this.simTime);
           },
         });
       }
@@ -8506,7 +8631,7 @@ export class GameSimulation {
         drawList.push({
           y: dProp.y,
           draw: () => {
-            drawDecorativeDepthProp(ctx, dProp, toScreen, worldPx, heroPt, this.simTime);
+            drawDecorativeDepthProp(ctx, dProp, toScreenElevated, worldPx, heroPt, this.simTime);
           },
         });
       }
@@ -8526,7 +8651,7 @@ export class GameSimulation {
           drawList.push({
             y: tr.y - 0.05,
             draw: () => {
-              const tsp = toScreen(tr.x, tr.y);
+              const tsp = toScreenElevated(tr.x, tr.y);
               ctx.save();
               ctx.globalCompositeOperation = 'lighter';
               ctx.globalAlpha = frac * 0.34;
@@ -8580,7 +8705,7 @@ export class GameSimulation {
       drawList.push({
         y: e.y,
         draw: () => {
-          const sp = toScreen(e.x, e.y);
+          const sp = toScreenElevated(e.x, e.y);
           const def = ENEMY_CATALOG[e.archetype];
           const speedMag = Math.hypot(e.vx, e.vy);
           const isFloating =
@@ -8592,19 +8717,56 @@ export class GameSimulation {
           const strideHop = Math.abs(stride);
           const moveRatio = Math.min(1, speedMag / 2.2);
           const hitRecoil = e.hitFlash > 0 ? Math.min(1, e.hitFlash * 7.5) : 0;
-          const bob = isFloating
-            ? stride * 4.4 - 5
-            : -strideHop * Math.min(5.6, 1.8 + moveRatio * 3.8);
+          const scaledVis = e.visualSize * (worldPx / 38);
+
+          // Multi-phase attack anticipation (telegraph) & strike/recoil kinematics
+          const teleCoil =
+            e.telegraphTimer > 0
+              ? Math.max(0, Math.min(1, 1 - e.telegraphTimer / Math.max(0.1, e.telegraphDuration)))
+              : 0;
+          const atkFrac =
+            e.attackAnimTimer > 0
+              ? Math.max(0, Math.min(1, 1 - e.attackAnimTimer / Math.max(0.05, e.attackAnimDuration)))
+              : 0;
+          const atkPulse = e.attackAnimTimer > 0 ? Math.sin(atkFrac * Math.PI) : 0;
+          const atkKind = e.attackAnimKind;
+          const lungeOffsetX =
+            e.attackAnimTimer > 0 && atkKind === 'lunge'
+              ? Math.cos(e.attackAnimAngle) * atkPulse * scaledVis * 0.34
+              : 0;
+          const lungeOffsetY =
+            e.attackAnimTimer > 0 && atkKind === 'lunge'
+              ? Math.sin(e.attackAnimAngle) * atkPulse * scaledVis * 0.22 * ISO_PITCH
+              : 0;
+          const attackLift =
+            e.attackAnimTimer > 0
+              ? atkKind === 'slam'
+                ? -Math.sin(Math.min(1, atkFrac * 1.3) * Math.PI) * 14 * scaleRatio
+                : atkKind === 'summon'
+                  ? -atkPulse * 8 * scaleRatio
+                  : -atkPulse * 4 * scaleRatio
+              : 0;
+          const slamSquash =
+            e.attackAnimTimer > 0 && atkKind === 'slam' && atkFrac > 0.55
+              ? Math.sin(((atkFrac - 0.55) / 0.45) * Math.PI) * 0.16
+              : 0;
+
+          const bob =
+            (isFloating
+              ? stride * 4.4 - 5
+              : -strideHop * Math.min(5.6, 1.8 + moveRatio * 3.8)) + attackLift;
           const squashAmt = strideHop * 0.068 * Math.max(0.35, moveRatio);
           const scaleX =
             (e.facingRight ? 1 : -1) *
-            (1 + squashAmt + hitRecoil * 0.09);
-          const scaleY = 1 - squashAmt * 0.92 - hitRecoil * 0.08;
+            (1 + squashAmt + hitRecoil * 0.09 + teleCoil * 0.11 + slamSquash);
+          const scaleY = 1 - squashAmt * 0.92 - hitRecoil * 0.08 - teleCoil * 0.12 - slamSquash * 0.85;
           const lean =
             e.vx * 0.034 +
             (e.facingRight ? -hitRecoil * 0.14 : hitRecoil * 0.14) +
+            (e.attackAnimTimer > 0
+              ? (e.facingRight ? 1 : -1) * atkPulse * (atkKind === 'cast' ? -0.14 : 0.18)
+              : 0) +
             (e.telegraphTimer > 0 ? Math.sin(this.simTime * 44) * 0.095 : 0);
-          const scaledVis = e.visualSize * (worldPx / 38);
 
           ctx.save();
           // Grounded heavy-ink #09090D contact shadow + directional cast AO
@@ -8653,7 +8815,7 @@ export class GameSimulation {
           const gothicEnemySprite = getGothicUnitSprite(e.archetype as GothicUnitKey, biomeTheme);
           if (gothicEnemySprite) {
             ctx.save();
-            ctx.translate(sp.x, sp.y + 2 + bob);
+            ctx.translate(sp.x + lungeOffsetX, sp.y + 2 + bob + lungeOffsetY);
             ctx.rotate(lean);
             ctx.scale(scaleX, scaleY);
             const aspect = gothicEnemySprite.width / Math.max(1, gothicEnemySprite.height);
@@ -8690,6 +8852,43 @@ export class GameSimulation {
             ctx.restore();
           }
 
+          // Inked Attack Burst Accent (Claw slash / Cast rune flare / Summon crown aura)
+          if (e.attackAnimTimer > 0 && atkPulse > 0.12) {
+            ctx.save();
+            ctx.globalAlpha = atkPulse * 0.88;
+            if (atkKind === 'lunge') {
+              const tipX = sp.x + lungeOffsetX + Math.cos(e.attackAnimAngle) * scaledVis * 0.55;
+              const tipY = sp.y - scaledVis * 0.42 + lungeOffsetY + Math.sin(e.attackAnimAngle) * scaledVis * 0.35;
+              ctx.translate(tipX, tipY);
+              ctx.rotate(e.attackAnimAngle);
+              ctx.strokeStyle = '#09090D';
+              ctx.lineWidth = 5;
+              ctx.beginPath();
+              ctx.arc(0, 0, scaledVis * 0.46, -0.75, 0.75);
+              ctx.stroke();
+              ctx.strokeStyle = e.isBoss ? '#FF4D94' : '#FB7185';
+              ctx.lineWidth = 2.6;
+              ctx.beginPath();
+              ctx.arc(0, 0, scaledVis * 0.46, -0.75, 0.75);
+              ctx.stroke();
+            } else if (atkKind === 'cast' || atkKind === 'summon') {
+              ctx.strokeStyle = atkKind === 'summon' ? '#C084FC' : '#FF4D94';
+              ctx.lineWidth = 2.4;
+              ctx.beginPath();
+              ctx.ellipse(
+                sp.x,
+                sp.y - scaledVis * 0.62,
+                scaledVis * 0.42 * atkPulse,
+                scaledVis * 0.24 * atkPulse,
+                0,
+                0,
+                Math.PI * 2,
+              );
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
           // Cached soft feathered status glows
           if (e.armorMeltTimer > 0) {
             const meltR = scaledVis * 0.46;
@@ -8717,13 +8916,40 @@ export class GameSimulation {
     drawList.push({
       y: this.py,
       draw: () => {
-        const sp = toScreen(this.px, this.py);
+        const sp = toScreenElevated(this.px, this.py);
         const moveMag = Math.min(1, Math.hypot(this.moveX, this.moveY));
         const stride = Math.sin(this.walkPhase);
-        const bob = moveMag > 0.08 ? -Math.abs(stride) * 4.5 : Math.sin(this.simTime * 3.4) * 1.4;
-        const scaleX = (this.heroFacingRight ? 1 : -1) * (1 + moveMag * Math.abs(stride) * 0.055);
-        const scaleY = 1 - moveMag * Math.abs(stride) * 0.05;
-        const lean = this.moveX * 0.09;
+        const atkFrac =
+          this.heroAttackTimer > 0
+            ? Math.max(0, Math.min(1, 1 - this.heroAttackTimer / Math.max(0.05, this.heroAttackDuration)))
+            : 0;
+        const atkSwing =
+          this.heroAttackTimer > 0 ? Math.sin(Math.min(1, atkFrac * 1.15) * Math.PI) : 0;
+        const boostSurge =
+          this.heroBoostAnimTimer > 0
+            ? Math.sin((1 - this.heroBoostAnimTimer / 0.36) * Math.PI)
+            : 0;
+        const isMeleeSkill =
+          this.heroAttackSkill === 'PhysicalStab' || this.heroAttackSkill === 'CableLash';
+        const atkLungeX =
+          this.heroAttackTimer > 0
+            ? Math.cos(this.heroAttackAngle) * atkSwing * (isMeleeSkill ? 8 : 3.5) * scaleRatio
+            : 0;
+        const atkLungeY =
+          this.heroAttackTimer > 0
+            ? Math.sin(this.heroAttackAngle) * atkSwing * (isMeleeSkill ? 5 : 2) * scaleRatio * ISO_PITCH
+            : 0;
+        const bob =
+          (moveMag > 0.08 ? -Math.abs(stride) * 4.5 : Math.sin(this.simTime * 3.4) * 1.4) -
+          boostSurge * 9 * scaleRatio -
+          atkSwing * 2.4 * scaleRatio;
+        const scaleX =
+          (this.heroFacingRight ? 1 : -1) *
+          (1 + moveMag * Math.abs(stride) * 0.055 + atkSwing * 0.09);
+        const scaleY = 1 - moveMag * Math.abs(stride) * 0.05 - atkSwing * 0.07 + boostSurge * 0.08;
+        const lean =
+          this.moveX * 0.09 +
+          Math.cos(this.heroAttackAngle) * 0.16 * atkSwing;
         const heroDrawH = Math.round(worldPx * 1.9);
 
         ctx.save();
@@ -8799,7 +9025,7 @@ export class GameSimulation {
         const gothicHeroSprite = getGothicUnitSprite(equippedHeroSkin, biomeTheme);
         if (gothicHeroSprite) {
           ctx.save();
-          ctx.translate(sp.x, sp.y + 3 + bob);
+          ctx.translate(sp.x + atkLungeX, sp.y + 3 + bob + atkLungeY);
           ctx.rotate(lean);
           ctx.scale(scaleX, scaleY);
           const aspect = gothicHeroSprite.width / Math.max(1, gothicHeroSprite.height);
@@ -8828,6 +9054,49 @@ export class GameSimulation {
           }
           ctx.restore();
         }
+
+        // Inked Weapon Slash Crescent / Rune Cast Flash on Hero Attack
+        if (this.heroAttackTimer > 0 && atkSwing > 0.12) {
+          const handX = sp.x + atkLungeX + Math.cos(this.heroAttackAngle) * 18 * scaleRatio;
+          const handY = sp.y - heroDrawH * 0.42 + atkLungeY + Math.sin(this.heroAttackAngle) * 12 * scaleRatio;
+          const skillColor =
+            CORE_SKILLS[this.heroAttackSkill as CoreSkillId]?.color ?? '#C084FC';
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, atkSwing * 0.95);
+          ctx.translate(handX, handY);
+          ctx.rotate(this.heroAttackAngle);
+          if (isMeleeSkill) {
+            const arcR = 26 * scaleRatio;
+            ctx.strokeStyle = '#09090D';
+            ctx.lineWidth = 6.5;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(-4 * scaleRatio, 0, arcR, -0.82, 0.82);
+            ctx.stroke();
+
+            ctx.strokeStyle = skillColor;
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.arc(-4 * scaleRatio, 0, arcR, -0.82, 0.82);
+            ctx.stroke();
+          } else {
+            const burstR = (10 + atkSwing * 6) * scaleRatio;
+            ctx.fillStyle = skillColor;
+            ctx.strokeStyle = '#09090D';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            for (let p = 0; p < 8; p += 1) {
+              const a = (p / 8) * Math.PI * 2 + this.simTime * 6;
+              const r = p % 2 === 0 ? burstR : burstR * 0.42;
+              if (p === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+              else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
         ctx.restore();
       },
     });
@@ -8845,7 +9114,7 @@ export class GameSimulation {
     drawList.push({
       y: botY,
       draw: () => {
-        const sp = toScreen(botX, botY);
+        const sp = toScreenElevated(botX, botY);
         const gothicBotSprite = getGothicUnitSprite(equippedBotSkin, biomeTheme);
         const bob = -Math.abs(Math.sin(this.simTime * 5.6)) * 3.4;
         ctx.save();
@@ -8897,7 +9166,7 @@ export class GameSimulation {
       const orbitTags = this.buildSkillVfxTags('PhantomOrbit');
       for (let i = 0; i < count; i += 1) {
         const ang = this.orbitAngle + (i / count) * Math.PI * 2;
-        const bp = toScreen(this.px + Math.cos(ang) * orbitR, this.py + Math.sin(ang) * orbitR);
+        const bp = toScreenElevated(this.px + Math.cos(ang) * orbitR, this.py + Math.sin(ang) * orbitR);
         drawPhantomOrbitBlade(ctx, bp.x, bp.y, ang, this.simTime, orbitTags);
       }
     }
@@ -8915,25 +9184,23 @@ export class GameSimulation {
         this.pickedFlags.has('mastery_saw_overdrive') || this.crimsonOverdriveTimer > 0;
       for (let i = 0; i < count; i += 1) {
         const ang = this.orbitalSawAngle + (i / count) * Math.PI * 2;
-        const bp = toScreen(this.px + Math.cos(ang) * rad, this.py + Math.sin(ang) * rad);
+        const bp = toScreenElevated(this.px + Math.cos(ang) * rad, this.py + Math.sin(ang) * rad);
         drawOrbitalSawBlade(ctx, bp.x, bp.y, this.simTime, isSawOverdrive);
       }
     }
 
     // 8. Animated Hand-Inked Projectiles (All Skills + Enemy Darts)
     for (const p of this.projectiles) {
-      drawProjectileAnimated(ctx, p, toScreen, this.simTime);
+      drawProjectileAnimated(ctx, p, toScreenElevated, this.simTime);
     }
 
     // 9. Animated Hand-Inked Combat VFX (All 15 Attack Animations)
     for (const v of this.vfx) {
-      drawVfxAnimated(ctx, v, toScreen, this.simTime);
+      drawVfxAnimated(ctx, v, toScreenElevated, this.simTime);
     }
 
-    // Foreground stone archway lintels & south merlon parapet rectangles removed for pure jagged-edge aesthetic!
-
     // 10. DATA-DRIVEN DARKEST DUNGEON HEAVY-INK VIGNETTE & SIGNAL PINGS
-    const heroScreen = toScreen(this.px, this.py);
+    const heroScreen = toScreenElevated(this.px, this.py);
     ctx.save();
     drawBiomeInkVignette(ctx, activeTrackId, width, height);
 
@@ -8980,7 +9247,7 @@ export class GameSimulation {
     ctx.save();
     ctx.textAlign = 'center';
     for (const f of this.floatingTexts) {
-      const sp = toScreen(f.x, f.y);
+      const sp = toScreenElevated(f.x, f.y);
       const alpha = Math.max(0, Math.min(1, (f.life / f.maxLife) * 1.15));
       ctx.globalAlpha = alpha;
       const isWord = /[a-zA-Z]/.test(f.text);
@@ -8996,9 +9263,306 @@ export class GameSimulation {
     }
     ctx.restore();
 
+    // 11.5 Live 2.5D Polygon, Collision & Sprite Movement Inspector Overlay (F2 / Pause toggle)
+    if (this.inspectorEnabled) {
+      this.renderPolygonInspector(ctx, width, worldPx, toScreenElevated);
+    }
+
     // 12. Zero-GC Cursed VHS Broadcast Post-Pass (whisper-subtle scanlines, per-tape edge vignette & reactive glitch bursts)
     this.vhsFx.render(ctx, width, height, this.simTime);
 
+    ctx.restore();
+  }
+
+  private renderPolygonInspector(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    worldPx: number,
+    toScreenElevated: (wx: number, wy: number, extraZ?: number) => { x: number; y: number },
+  ): void {
+    const layout = this.currentLayout;
+    const unitY = worldPx * ISO_PITCH;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const tracePoly = (pts: LevelPoint[], extraZ = 0) => {
+      if (pts.length < 2) return;
+      ctx.beginPath();
+      pts.forEach((pt, idx) => {
+        const sp = toScreenElevated(pt.x, pt.y, extraZ);
+        if (idx === 0) ctx.moveTo(sp.x, sp.y);
+        else ctx.lineTo(sp.x, sp.y);
+      });
+      ctx.closePath();
+    };
+
+    // 1. Outer arena boundary polygon(s) + inward normal ticks
+    const islandPolys =
+      layout.islandPolygons && layout.islandPolygons.length > 0
+        ? layout.islandPolygons
+        : [this.boundaryPoints];
+    for (const poly of islandPolys) {
+      if (poly.length < 3) continue;
+      ctx.strokeStyle = 'rgba(34, 229, 255, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      tracePoly(poly);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (let i = 0; i < poly.length; i += 1) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const ex = b.x - a.x;
+        const ey = b.y - a.y;
+        const len = Math.hypot(ex, ey) || 1;
+        let nx = -ey / len;
+        let ny = ex / len;
+        if (!isPointInsidePolygon(mx + nx * 0.35, my + ny * 0.35, poly)) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const mSp = toScreenElevated(mx, my);
+        const nSp = toScreenElevated(mx + nx * 1.4, my + ny * 1.4);
+        ctx.strokeStyle = 'rgba(34, 229, 255, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(mSp.x, mSp.y);
+        ctx.lineTo(nSp.x, nSp.y);
+        ctx.stroke();
+      }
+    }
+
+    // 2. River zones & Walkable bridge spans
+    for (const rv of layout.riverZones) {
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+      ctx.lineWidth = 1.6;
+      tracePoly(rv.polygon);
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (const br of layout.bridgeSpans) {
+      ctx.fillStyle = 'rgba(167, 139, 250, 0.2)';
+      ctx.strokeStyle = '#C4B5FD';
+      ctx.lineWidth = 1.8;
+      tracePoly(br.deckPolygon);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 3. Multi-tiered Elevation Zones + Sheer Cliff Dropoffs
+    for (const ez of layout.elevationZones ?? []) {
+      const isTier2 = ez.elevation >= 1.8;
+      ctx.fillStyle = isTier2 ? 'rgba(251, 191, 36, 0.14)' : 'rgba(56, 189, 248, 0.12)';
+      ctx.strokeStyle = isTier2 ? '#FBBF24' : '#38BDF8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 5]);
+      tracePoly(ez.polygon);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Highlight sheer cliff edges around elevated dais polygons (skip edges flush with outer boundary walls)
+      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = 2.6;
+      for (let i = 0; i < ez.polygon.length; i += 1) {
+        const a = ez.polygon[i];
+        const b = ez.polygon[(i + 1) % ez.polygon.length];
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const ex = b.x - a.x;
+        const ey = b.y - a.y;
+        const elen = Math.hypot(ex, ey) || 1;
+        let outNx = -ey / elen;
+        let outNy = ex / elen;
+        if (isPointInsidePolygon(mx + outNx * 0.25, my + outNy * 0.25, ez.polygon)) {
+          outNx = -outNx;
+          outNy = -outNy;
+        }
+        if (!isPointInsideWalkableRegion(mx + outNx * 1.6, my + outNy * 1.6, layout, 0.25)) {
+          continue;
+        }
+        const onRamp = (layout.stairRamps ?? []).some((sr) => {
+          const dx = sr.x2 - sr.x1;
+          const dy = sr.y2 - sr.y1;
+          const lSq = dx * dx + dy * dy;
+          if (lSq < 1e-6) return false;
+          const t = Math.max(0, Math.min(1, ((mx - sr.x1) * dx + (my - sr.y1) * dy) / lSq));
+          return Math.hypot(mx - (sr.x1 + dx * t), my - (sr.y1 + dy * t)) <= sr.halfWidth + 0.6;
+        });
+        if (!onRamp) {
+          const p0 = toScreenElevated(a.x, a.y);
+          const p1 = toScreenElevated(b.x, b.y);
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+      }
+
+      const firstPt = ez.polygon[0];
+      if (firstPt) {
+        const lSp = toScreenElevated(firstPt.x, firstPt.y);
+        ctx.font = '700 10px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = isTier2 ? '#FDE68A' : '#BAE6FD';
+        ctx.fillText(`z=+${ez.elevation.toFixed(1)}`, lSp.x + 6, lSp.y - 6);
+      }
+    }
+
+    // 4. Walkable Stair Ramps (green passable corridors)
+    for (const sr of layout.stairRamps ?? []) {
+      const dx = sr.x2 - sr.x1;
+      const dy = sr.y2 - sr.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * sr.halfWidth;
+      const ny = (dx / len) * sr.halfWidth;
+      const quad: LevelPoint[] = [
+        { x: sr.x1 + nx, y: sr.y1 + ny },
+        { x: sr.x2 + nx, y: sr.y2 + ny },
+        { x: sr.x2 - nx, y: sr.y2 - ny },
+        { x: sr.x1 - nx, y: sr.y1 - ny },
+      ];
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 2;
+      tracePoly(quad);
+      ctx.fill();
+      ctx.stroke();
+
+      const p1 = toScreenElevated(sr.x1, sr.y1);
+      const p2 = toScreenElevated(sr.x2, sr.y2);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    }
+
+    // 5. Choke Gates
+    for (const gate of layout.chokeGates ?? []) {
+      const dx = gate.orientation === 'horizontal' ? gate.halfSpan : 0;
+      const dy = gate.orientation === 'vertical' ? gate.halfSpan : 0;
+      const g1 = toScreenElevated(gate.x - dx, gate.y - dy);
+      const g2 = toScreenElevated(gate.x + dx, gate.y + dy);
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(g1.x, g1.y);
+      ctx.lineTo(g2.x, g2.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const mid = toScreenElevated(gate.x, gate.y, gate.archHeight * 0.45);
+      ctx.font = '700 9.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillText(`GATE ${gate.label}`, mid.x, mid.y - 6);
+    }
+
+    // 6. Solid Obstacles (walls, pillars, wells)
+    for (const ob of layout.obstacles) {
+      ctx.strokeStyle = ob.role === 'bridge_parapet' ? 'rgba(167, 139, 250, 0.65)' : '#FB7185';
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.14)';
+      ctx.lineWidth = 1.6;
+      if (ob.shape === 'polygon' && ob.polygon && ob.polygon.length >= 3) {
+        tracePoly(ob.polygon);
+        ctx.fill();
+        ctx.stroke();
+      } else if (ob.shape === 'circle') {
+        const sp = toScreenElevated(ob.x, ob.y);
+        const rad = ob.radius ?? Math.max(ob.halfW, ob.halfH);
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y, rad * worldPx, rad * unitY, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        const c = Math.cos(ob.angleRad ?? 0);
+        const s = Math.sin(ob.angleRad ?? 0);
+        const corners = [
+          { x: -ob.halfW, y: -ob.halfH },
+          { x: ob.halfW, y: -ob.halfH },
+          { x: ob.halfW, y: ob.halfH },
+          { x: -ob.halfW, y: ob.halfH },
+        ].map((pt) => ({
+          x: ob.x + pt.x * c - pt.y * s,
+          y: ob.y + pt.x * s + pt.y * c,
+        }));
+        tracePoly(corners);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // 7. Hero Collision Radius + Elevation + Velocity Vector
+    const hSp = toScreenElevated(this.px, this.py);
+    const hz = getElevationAtWorld(this.px, this.py, layout);
+    ctx.strokeStyle = '#4ADE80';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(hSp.x, hSp.y, 0.5 * worldPx, 0.5 * unitY, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    if (Math.hypot(this.moveX, this.moveY) > 0.05) {
+      const hvEnd = toScreenElevated(this.px + this.moveX * 2.2, this.py + this.moveY * 2.2);
+      ctx.beginPath();
+      ctx.moveTo(hSp.x, hSp.y);
+      ctx.lineTo(hvEnd.x, hvEnd.y);
+      ctx.stroke();
+    }
+    ctx.font = '700 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#BBF7D0';
+    ctx.fillText(`HERO r=0.50 z=${hz.toFixed(1)}`, hSp.x, hSp.y + 18);
+
+    // 8. Enemies: hitRadius circle + velocity vector + z label
+    for (const e of this.enemies) {
+      if (!e.isBoss && Math.hypot(e.x - this.px, e.y - this.py) > VISION_RADIUS + 2.4) continue;
+      const eSp = toScreenElevated(e.x, e.y);
+      const ez = getElevationAtWorld(e.x, e.y, layout);
+      ctx.strokeStyle = e.isBoss ? '#FF4D94' : e.detourTimer > 0 ? '#FBBF24' : '#F87171';
+      ctx.lineWidth = e.isBoss ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.ellipse(eSp.x, eSp.y, e.hitRadius * worldPx, e.hitRadius * unitY, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const vMag = Math.hypot(e.vx, e.vy);
+      if (vMag > 0.1) {
+        const vEnd = toScreenElevated(e.x + (e.vx / vMag) * 1.6, e.y + (e.vy / vMag) * 1.6);
+        ctx.beginPath();
+        ctx.moveTo(eSp.x, eSp.y);
+        ctx.lineTo(vEnd.x, vEnd.y);
+        ctx.stroke();
+      }
+      ctx.font = '700 9.5px monospace';
+      ctx.fillStyle = e.isBoss ? '#FBCFE8' : '#FECACA';
+      ctx.fillText(`r=${e.hitRadius.toFixed(2)} z=${ez.toFixed(1)}`, eSp.x, eSp.y + 15);
+    }
+
+    // 9. Compact Top-Center Inspector Legend Box
+    const boxW = Math.min(440, width - 24);
+    const boxX = (width - boxW) * 0.5;
+    const boxY = 128;
+    ctx.fillStyle = 'rgba(9, 9, 13, 0.88)';
+    ctx.fillRect(boxX, boxY, boxW, 42);
+    ctx.strokeStyle = '#22E5FF';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(boxX, boxY, boxW, 42);
+    ctx.font = '700 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#22E5FF';
+    ctx.fillText(
+      `[F2 INSPECTOR] ${layout.arenaName} · ${layout.landscapeWorldW}x${layout.landscapeWorldH} · HERO (${this.px.toFixed(1)}, ${this.py.toFixed(1)}, z=${hz.toFixed(1)})`,
+      width * 0.5,
+      boxY + 16,
+    );
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillText(
+      'GREEN: Ramps/Hero · RED: Cliff/Walls/Hitbox · CYAN/GOLD: Tiers · AMBER: Gates',
+      width * 0.5,
+      boxY + 32,
+    );
     ctx.restore();
   }
 }

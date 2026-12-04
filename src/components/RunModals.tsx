@@ -44,18 +44,31 @@ import { SkillSpriteIcon, SkillSpriteKey } from './SkillSpriteIcon';
  */
 export const StarterSelectModal: React.FC<{
   track: TrackLevelDef;
+  isColdOpen?: boolean;
   onPick: (starter: StarterRuneType) => void;
   onCancel?: () => void;
-}> = ({ track, onPick, onCancel }) => (
+}> = ({ track, isColdOpen = false, onPick, onCancel }) => (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/92 p-2 sm:p-4">
     <GothicFiligreeFrame
-      title="Attune Starter Rune"
+      title={isColdOpen ? 'Archive 01 · Wake in Static' : 'Attune Starter Rune'}
       subtitle={`${track.archiveCode} · ${track.displayName}`}
       shapeVariant="portal"
       maxWidthClass="max-w-2xl"
       onClose={onCancel}
       closeLabel="Back"
     >
+      {isColdOpen && (
+        <div className="mb-2.5 rounded-xl border border-[#A855F7]/35 bg-[#120C20]/95 px-3 py-2 text-left text-[11px] leading-snug text-[#E9D5FF]">
+          <div className="font-mono-num text-[9.5px] font-extrabold uppercase tracking-[0.15em] text-[#FDE047]">
+            SIGNAL BRIEFING · COLD OPEN
+          </div>
+          <p className="mt-0.5">
+            Drop onto the South Summoning Circle silent and unarmed save one rune. Fight north
+            across the clifftop terraces, shatter the Proxy Hound &amp; Feed King, and claim the
+            Northern Crown Arch.
+          </p>
+        </div>
+      )}
       <div className="mb-3 flex items-center justify-center gap-2 rounded-xl bg-[#161024]/90 px-3 py-2 text-center text-[11px] text-[#E9D5FF] sm:text-xs">
         <Lock className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
         <span>
@@ -133,7 +146,7 @@ export const StarterSelectModal: React.FC<{
           onClick={onCancel}
           className="stone-button mt-3 min-h-[42px] w-full font-display text-xs font-semibold text-[#D6CEEA] cursor-pointer"
         >
-          Back to Sanctuary
+          {isColdOpen ? 'Back to Title Deck' : 'Back to Sanctuary'}
         </button>
       )}
     </GothicFiligreeFrame>
@@ -478,12 +491,23 @@ export const ExtractionPromptModal: React.FC<{
  */
 export const PauseModal: React.FC<{
   profile: PlayerProfile;
+  isInspectorEnabled?: boolean;
+  onToggleInspector?: () => void;
   onChangeSettings: (patch: Partial<PlayerProfile>) => void;
   onResume: () => void;
   onOpenBackpack: () => void;
   onOpenTotals: () => void;
   onQuitToHub: () => void;
-}> = ({ profile, onChangeSettings, onResume, onOpenBackpack, onOpenTotals, onQuitToHub }) => {
+}> = ({
+  profile,
+  isInspectorEnabled = false,
+  onToggleInspector,
+  onChangeSettings,
+  onResume,
+  onOpenBackpack,
+  onOpenTotals,
+  onQuitToHub,
+}) => {
   const [view, setView] = useState<'menu' | 'options'>('menu');
 
   return (
@@ -523,6 +547,20 @@ export const PauseModal: React.FC<{
             >
               Glitch-Satchel & Run Haul
             </button>
+            {onToggleInspector && (
+              <button
+                type="button"
+                onClick={onToggleInspector}
+                className={`stone-button flex min-h-[42px] items-center justify-between px-3.5 font-display text-xs font-semibold cursor-pointer ${
+                  isInspectorEnabled ? 'text-[#4ADE80]' : 'text-[#C4B5FD]'
+                }`}
+              >
+                <span>2.5D Polygon &amp; Collision Overlay (F2)</span>
+                <span className="font-mono-num text-[10px] font-extrabold">
+                  {isInspectorEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setView('options')}

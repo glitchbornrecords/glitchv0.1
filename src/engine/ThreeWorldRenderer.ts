@@ -20,9 +20,13 @@
 import * as THREE from 'three';
 import {
   BridgeSpanSpec,
+  ChokeGateSpec,
+  ElevationZoneSpec,
+  getElevationAtWorld,
   HandcraftedLevelLayout,
   LevelObstacleSpec,
   RiverZoneSpec,
+  StairRampSpec,
 } from '../data/levelLayouts';
 import { ISO_PITCH } from './PaintedArenaRenderer';
 
@@ -70,22 +74,22 @@ const INK_COLOR_HEX = 0x09090d;
 
 const BIOME_3D_PALETTES: Record<string, BiomePalette3D> = {
   track_01_feed_king: {
-    bgHex: 0x07060f,
-    bgClimaxHex: 0x1a0824,
-    fogHex: 0x090716,
-    fogClimaxHex: 0x240b30,
-    floorBase: '#424b60',
-    floorAccent: '#56627a',
+    bgHex: 0x0a0d17,
+    bgClimaxHex: 0x1e0d28,
+    fogHex: 0x0c101c,
+    fogClimaxHex: 0x261032,
+    floorBase: '#566278',
+    floorAccent: '#69758d',
     inkLine: '#09090d',
-    cliffHex: 0x242a3a,
-    wallHex: 0x3b4458,
-    trimHex: 0x5c6782,
+    cliffHex: 0x384152,
+    wallHex: 0x4d586e,
+    trimHex: 0x6f7c95,
     accentHex: 0xb347ff,
     secondaryHex: 0xff8a2b,
-    keyLightHex: 0xcbd5ff,
+    keyLightHex: 0xdbeafe,
     keyClimaxHex: 0xf0abfc,
-    hemiSkyHex: 0x7c8db8,
-    hemiGroundHex: 0x161224,
+    hemiSkyHex: 0x94a3c8,
+    hemiGroundHex: 0x1a1e2e,
     surfaceKind: 'flagstone',
   },
   track_02_fateful: {
@@ -292,34 +296,65 @@ function createProceduralSurfaceTextures(
       }
     }
   } else {
-    // Gothic clifftop flagstones (Feed King)
-    const rowH = 32;
-    for (let row = 0; row < size / rowH; row += 1) {
-      const y = row * rowH;
-      const offset = (row % 2) * 32;
-      for (let x = -32; x < size + 32; x += 64) {
-        const bx = x + offset;
-        dctx.fillStyle =
-          (row + Math.floor(x / 64)) % 2 === 0 ? palette.floorBase : palette.floorAccent;
-        dctx.fillRect(bx, y, 64, rowH);
+    // Hand-inked Sanctuary courtyard flagstones (varied slate tones, moss seams & chipped bevels)
+    const rows = [
+      { h: 32, widths: [56, 40, 64, 48, 48] },
+      { h: 28, widths: [44, 60, 44, 56, 52] },
+      { h: 36, widths: [64, 44, 52, 48, 48] },
+      { h: 32, widths: [48, 56, 48, 60, 44] },
+      { h: 32, widths: [52, 44, 60, 52, 48] },
+      { h: 32, widths: [60, 48, 44, 56, 48] },
+      { h: 32, widths: [44, 56, 56, 48, 52] },
+      { h: 32, widths: [56, 48, 52, 44, 56] },
+    ];
+    const slateTones = ['#515D73', '#5C6981', '#4A556A', '#647189', '#566278'];
+    let yCursor = 0;
+    for (let r = 0; r < rows.length && yCursor < size; r += 1) {
+      const row = rows[r];
+      let xCursor = -(r % 2) * 20;
+      let cIdx = 0;
+      while (xCursor < size) {
+        const bw = row.widths[cIdx % row.widths.length];
+        const bh = Math.min(row.h, size - yCursor);
+        const seed = (r * 31 + cIdx * 17) & 15;
+        dctx.fillStyle = slateTones[(r + cIdx + (seed % 3)) % slateTones.length];
+        dctx.fillRect(xCursor, yCursor, bw, bh);
+
+        // Top-left bevel highlight + bottom-right shade
+        dctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
+        dctx.fillRect(xCursor + 2, yCursor + 2, bw - 4, 4);
+        dctx.fillStyle = 'rgba(9, 9, 13, 0.16)';
+        dctx.fillRect(xCursor + 2, yCursor + bh - 5, bw - 4, 3);
+
         dctx.strokeStyle = palette.inkLine;
         dctx.lineWidth = 2.8;
-        dctx.strokeRect(bx + 1, y + 1, 62, rowH - 2);
+        dctx.strokeRect(xCursor + 1, yCursor + 1, bw - 2, bh - 2);
 
-        // Dark crosshatch corner grit
-        dctx.strokeStyle = 'rgba(9,9,13,0.34)';
-        dctx.lineWidth = 1.2;
-        dctx.beginPath();
-        dctx.moveTo(bx + 6, y + rowH - 6);
-        dctx.lineTo(bx + 16, y + rowH - 12);
-        dctx.stroke();
+        if (seed % 4 === 0) {
+          dctx.strokeStyle = 'rgba(9,9,13,0.44)';
+          dctx.lineWidth = 1.3;
+          dctx.beginPath();
+          dctx.moveTo(xCursor + 7, yCursor + bh - 6);
+          dctx.lineTo(xCursor + bw * 0.42, yCursor + bh * 0.48);
+          dctx.stroke();
+        }
+        if (seed % 5 === 1) {
+          dctx.fillStyle = 'rgba(79, 108, 62, 0.46)';
+          dctx.beginPath();
+          dctx.ellipse(xCursor + bw - 8, yCursor + 5, 6, 3, 0.3, 0, Math.PI * 2);
+          dctx.fill();
+        }
 
-        bctx.fillStyle = '#969696';
-        bctx.fillRect(bx + 2, y + 2, 60, rowH - 4);
+        bctx.fillStyle = seed % 2 === 0 ? '#9e9e9e' : '#8a8a8a';
+        bctx.fillRect(xCursor + 2, yCursor + 2, bw - 4, bh - 4);
         bctx.strokeStyle = '#141414';
         bctx.lineWidth = 2.8;
-        bctx.strokeRect(bx + 1, y + 1, 62, rowH - 2);
+        bctx.strokeRect(xCursor + 1, yCursor + 1, bw - 2, bh - 2);
+
+        xCursor += bw;
+        cIdx += 1;
       }
+      yCursor += row.h;
     }
   }
 
@@ -338,31 +373,164 @@ function createProceduralSurfaceTextures(
   return { map, bumpMap };
 }
 
-function createRiverTexture(): THREE.CanvasTexture {
+function createProceduralBrickTextures(
+  palette: BiomePalette3D,
+  maxAnisotropy: number,
+  variant: 'wall' | 'terrace' | 'bridge',
+): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const diffCanvas = document.createElement('canvas');
+  diffCanvas.width = size;
+  diffCanvas.height = size;
+  const dctx = diffCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bctx = bumpCanvas.getContext('2d')!;
+
+  dctx.fillStyle = '#0f131d';
+  dctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#222222';
+  bctx.fillRect(0, 0, size, size);
+
+  if (variant === 'wall') {
+    // Tightly stacked, hand-chiseled Sanctuary retaining masonry bricks with dark mortar & moss crevices
+    const tones =
+      palette.surfaceKind === 'hospital'
+        ? ['#2E3B4E', '#3A4A61', '#273244', '#445670']
+        : ['#465166', '#525F77', '#3B4558', '#5E6C85'];
+    const rowH = 22;
+    const widths = [38, 52, 34, 46, 42, 44];
+    for (let r = 0; r < Math.ceil(size / rowH); r += 1) {
+      const y = r * rowH;
+      let x = -(r % 2) * 24;
+      let col = 0;
+      while (x < size) {
+        const bw = widths[(r * 3 + col) % widths.length];
+        const shadeIdx = (r * 5 + col * 7) % tones.length;
+        dctx.fillStyle = tones[shadeIdx];
+        dctx.fillRect(x + 2, y + 2, bw - 3, rowH - 3);
+
+        dctx.fillStyle = 'rgba(226, 232, 240, 0.16)';
+        dctx.fillRect(x + 3, y + 3, bw - 5, 3);
+        dctx.fillStyle = 'rgba(9, 9, 13, 0.25)';
+        dctx.fillRect(x + 3, y + rowH - 5, bw - 5, 3);
+
+        dctx.strokeStyle = '#09090D';
+        dctx.lineWidth = 2.6;
+        dctx.strokeRect(x + 1, y + 1, bw - 1, rowH - 1);
+
+        if ((r + col) % 5 === 0) {
+          dctx.fillStyle = 'rgba(72, 102, 56, 0.5)';
+          dctx.fillRect(x + 5, y + rowH - 4, 10, 3);
+        }
+
+        bctx.fillStyle = shadeIdx % 2 === 0 ? '#b2b2b2' : '#8c8c8c';
+        bctx.fillRect(x + 3, y + 3, bw - 5, rowH - 5);
+        x += bw;
+        col += 1;
+      }
+    }
+  } else if (variant === 'terrace') {
+    // Elevated Tier+1 Carved Ashlar Crown Slate Slabs (crisp lighter stone with chamfered corner joints)
+    const tones = ['#6B7891', '#77859F', '#616E86', '#7F8DA8'];
+    const tile = 42;
+    for (let r = 0; r < Math.ceil(size / tile); r += 1) {
+      for (let c = 0; c < Math.ceil(size / tile); c += 1) {
+        const x = c * tile;
+        const y = r * tile;
+        dctx.fillStyle = tones[(r * 3 + c * 2) % tones.length];
+        dctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+        dctx.fillStyle = 'rgba(241, 245, 249, 0.2)';
+        dctx.fillRect(x + 3, y + 3, tile - 6, 4);
+        dctx.strokeStyle = '#09090D';
+        dctx.lineWidth = 2.6;
+        dctx.strokeRect(x + 1, y + 1, tile - 2, tile - 2);
+        dctx.strokeStyle = 'rgba(179, 71, 255, 0.16)';
+        dctx.lineWidth = 1.2;
+        dctx.strokeRect(x + 6, y + 6, tile - 12, tile - 12);
+
+        bctx.fillStyle = '#a4a4a4';
+        bctx.fillRect(x + 3, y + 3, tile - 6, tile - 6);
+      }
+    }
+  } else {
+    // Arched Bridge Cobblestone Bricks (dense rounded cobble courses with deep dark mortar)
+    const tones = ['#5D6980', '#697690', '#4E5A70', '#74829C'];
+    const rowH = 24;
+    for (let r = 0; r < Math.ceil(size / rowH); r += 1) {
+      const y = r * rowH;
+      const off = (r % 2) * 16;
+      for (let x = -16; x < size + 16; x += 32) {
+        const bx = x + off;
+        dctx.fillStyle = tones[(r + Math.floor(x / 32) + 8) % tones.length];
+        dctx.fillRect(bx + 2, y + 2, 28, rowH - 4);
+        dctx.fillStyle = 'rgba(226, 232, 240, 0.18)';
+        dctx.fillRect(bx + 4, y + 3, 24, 3);
+        dctx.strokeStyle = '#09090D';
+        dctx.lineWidth = 2.6;
+        dctx.strokeRect(bx + 1, y + 1, 30, rowH - 2);
+
+        bctx.fillStyle = '#aeaeae';
+        bctx.fillRect(bx + 3, y + 3, 26, rowH - 6);
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(variant === 'wall' ? 0.18 : 0.13, variant === 'wall' ? 0.18 : 0.13);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = Math.min(8, maxAnisotropy);
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(variant === 'wall' ? 0.18 : 0.13, variant === 'wall' ? 0.18 : 0.13);
+
+  return { map, bumpMap };
+}
+
+function createRiverTexture(repeatScale = 0.12): THREE.CanvasTexture {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#0c0b1e';
+  ctx.fillStyle = '#0a1222';
   ctx.fillRect(0, 0, size, size);
 
-  // Hand-inked dark chasm river current streaks + subtle VHS violet/cyan glints
-  for (let i = 0; i < 26; i += 1) {
+  // Deep swirling slate-indigo current bands + hand-inked wave crests + subtle moonlight foam
+  for (let i = 0; i < 12; i += 1) {
+    const x = (i * 23) % size;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(19, 34, 62, 0.42)' : 'rgba(14, 24, 46, 0.36)';
+    ctx.fillRect(x, 0, 14, size);
+  }
+  for (let i = 0; i < 28; i += 1) {
     const x = (i * 37) % size;
     const y = (i * 53) % size;
     const len = 34 + (i % 4) * 16;
-    ctx.strokeStyle = i % 3 === 0 ? 'rgba(179,71,255,0.45)' : 'rgba(34,229,255,0.35)';
+    ctx.strokeStyle =
+      i % 4 === 0
+        ? 'rgba(186, 230, 253, 0.48)'
+        : i % 3 === 0
+          ? 'rgba(179, 71, 255, 0.36)'
+          : 'rgba(56, 189, 248, 0.42)';
     ctx.lineWidth = i % 2 === 0 ? 3.2 : 2.0;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.bezierCurveTo(x + 8, y + len * 0.35, x - 8, y + len * 0.7, x + 2, y + len);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(9,9,13,0.7)';
+  ctx.strokeStyle = 'rgba(9, 9, 13, 0.72)';
   ctx.lineWidth = 2.4;
-  for (let i = 0; i < 18; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     const x = (i * 41 + 12) % size;
     const y = (i * 29) % size;
     ctx.beginPath();
@@ -374,7 +542,110 @@ function createRiverTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(0.12, 0.12);
+  tex.repeat.set(repeatScale, repeatScale);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSummoningCircleTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const outerR = size * 0.44;
+  const innerR = outerR * 0.78;
+  const starR = innerR * 0.92;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Subtle translucent arcane stone wash inside ring
+  const bgGrad = ctx.createRadialGradient(cx, cy, starR * 0.15, cx, cy, outerR);
+  bgGrad.addColorStop(0, 'rgba(168, 85, 247, 0.28)');
+  bgGrad.addColorStop(0.75, 'rgba(139, 92, 246, 0.16)');
+  bgGrad.addColorStop(1, 'rgba(9, 9, 13, 0.0)');
+  ctx.fillStyle = bgGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Heavy #09090D outer ink contour + glowing amethyst rim
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#A855F7';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#E9D5FF';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 12 Sanctuary rune ticks around the outer track
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2;
+    const r0 = innerR + 6;
+    const r1 = outerR - 8;
+    ctx.strokeStyle = i % 2 === 0 ? '#E9D5FF' : '#C084FC';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  // Twin interlocked equilateral triangles (Star of David / Hexagram Summoning Seal)
+  const drawTriangle = (rotOffset: number, strokeCol: string, width: number) => {
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = width + 6;
+    ctx.beginPath();
+    for (let k = 0; k < 3; k += 1) {
+      const a = rotOffset + (k * Math.PI * 2) / 3;
+      const px = cx + Math.cos(a) * starR;
+      const py = cy + Math.sin(a) * starR;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+
+  drawTriangle(-Math.PI * 0.5, '#C084FC', 6);
+  drawTriangle(Math.PI * 0.5, '#E9D5FF', 5.5);
+
+  // Inner seal ring & center diamond node
+  ctx.strokeStyle = '#A855F7';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, starR * 0.42, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#F3E8FF';
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 18);
+  ctx.lineTo(cx + 18, cy);
+  ctx.lineTo(cx, cy + 18);
+  ctx.lineTo(cx - 18, cy);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -614,14 +885,16 @@ export class ThreeWorldRenderer {
     dirLight.position.set(-28, 52, -24);
     dirLight.castShadow = !this.isSoftwareGl;
     if (!this.isSoftwareGl) {
+      const halfSpanW = Math.max(58, layout.landscapeWorldW * 0.54);
+      const halfSpanH = Math.max(46, layout.landscapeWorldH * 0.54);
       dirLight.shadow.mapSize.width = 1024;
       dirLight.shadow.mapSize.height = 1024;
       dirLight.shadow.camera.near = 5;
-      dirLight.shadow.camera.far = 160;
-      dirLight.shadow.camera.left = -58;
-      dirLight.shadow.camera.right = 58;
-      dirLight.shadow.camera.top = 46;
-      dirLight.shadow.camera.bottom = -46;
+      dirLight.shadow.camera.far = 180;
+      dirLight.shadow.camera.left = -halfSpanW;
+      dirLight.shadow.camera.right = halfSpanW;
+      dirLight.shadow.camera.top = halfSpanH;
+      dirLight.shadow.camera.bottom = -halfSpanH;
       dirLight.shadow.bias = -0.0008;
     }
     this.dirLight = dirLight;
@@ -633,36 +906,96 @@ export class ThreeWorldRenderer {
     this.heroLight = heroLight;
     this.worldGroup.add(heroLight);
 
-    // 2. DEEP CHASM / ABYSS FLOOR PLANE BELOW THE ISLAND
-    const abyssMat = this.trackMat(
-      new THREE.MeshToonMaterial({
-        color: palette.bgHex,
-        emissive: palette.accentHex,
-        emissiveIntensity: 0.09,
-        gradientMap: toonGrad,
-      }),
-    );
-    const abyssMesh = new THREE.Mesh(this.trackGeom(new THREE.PlaneGeometry(250, 210)), abyssMat);
-    abyssMesh.rotation.x = -Math.PI * 0.5;
-    abyssMesh.position.y = -6.5;
-    this.worldGroup.add(abyssMesh);
+    // 2. SURROUNDING CHASM OCEAN WATER / ABYSS PLANE (obvious flooded canyon moat around clifftops!)
+    if (trackId === 'track_01_feed_king') {
+      const moatTex = this.trackTex(createRiverTexture(4.5));
+      const moatMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: moatTex,
+        }),
+      );
+      const moatMesh = new THREE.Mesh(this.trackGeom(new THREE.PlaneGeometry(340, 260)), moatMat);
+      moatMesh.rotation.x = -Math.PI * 0.5;
+      moatMesh.position.y = -1.25;
+      this.worldGroup.add(moatMesh);
+      this.animatedHooks.push({
+        update: (t) => {
+          moatTex.offset.set((Math.sin(t * 0.18) * 0.04) % 1, (t * 0.085) % 1);
+        },
+      });
+    } else {
+      const abyssMat = this.trackMat(
+        new THREE.MeshToonMaterial({
+          color: palette.bgHex,
+          emissive: palette.accentHex,
+          emissiveIntensity: 0.09,
+          gradientMap: toonGrad,
+        }),
+      );
+      const abyssMesh = new THREE.Mesh(this.trackGeom(new THREE.PlaneGeometry(320, 260)), abyssMat);
+      abyssMesh.rotation.x = -Math.PI * 0.5;
+      abyssMesh.position.y = -6.5;
+      this.worldGroup.add(abyssMesh);
+    }
 
-    // 3. SCULPTED BEVELED 3D TERRAIN ISLAND (built 1:1 from layout.boundaryPolygon!)
+    // 3. SCULPTED BEVELED 3D TERRAIN ISLANDS (distinct floor, terrace, wall brick, and bridge cobble textures!)
     const { map, bumpMap } = createProceduralSurfaceTextures(palette, this.maxAnisotropy);
     this.trackTex(map);
     this.trackTex(bumpMap);
+    const { map: wallBrickMap, bumpMap: wallBrickBump } = createProceduralBrickTextures(
+      palette,
+      this.maxAnisotropy,
+      'wall',
+    );
+    this.trackTex(wallBrickMap);
+    this.trackTex(wallBrickBump);
+    const { map: terraceMap, bumpMap: terraceBump } = createProceduralBrickTextures(
+      palette,
+      this.maxAnisotropy,
+      'terrace',
+    );
+    this.trackTex(terraceMap);
+    this.trackTex(terraceBump);
+    const { map: bridgeCobbleMap, bumpMap: bridgeCobbleBump } = createProceduralBrickTextures(
+      palette,
+      this.maxAnisotropy,
+      'bridge',
+    );
+    this.trackTex(bridgeCobbleMap);
+    this.trackTex(bridgeCobbleBump);
 
     const floorMat = this.trackMat(
       new THREE.MeshToonMaterial({
         map,
         bumpMap,
+        bumpScale: 0.3,
+        gradientMap: toonGrad,
+      }),
+    );
+    const terraceFloorMat = this.trackMat(
+      new THREE.MeshToonMaterial({
+        map: terraceMap,
+        bumpMap: terraceBump,
+        bumpScale: 0.32,
+        gradientMap: toonGrad,
+      }),
+    );
+    const bridgeDeckMat = this.trackMat(
+      new THREE.MeshToonMaterial({
+        map: bridgeCobbleMap,
+        bumpMap: bridgeCobbleBump,
         bumpScale: 0.28,
         gradientMap: toonGrad,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
       }),
     );
     const cliffMat = this.trackMat(
       new THREE.MeshToonMaterial({
         color: palette.cliffHex,
+        bumpMap: wallBrickBump,
+        bumpScale: 0.35,
         gradientMap: toonGrad,
         polygonOffset: true,
         polygonOffsetFactor: 1,
@@ -670,8 +1003,12 @@ export class ThreeWorldRenderer {
       }),
     );
 
-    const poly = layout.boundaryPolygon;
-    if (poly.length >= 3) {
+    const islandPolys =
+      layout.islandPolygons && layout.islandPolygons.length > 0
+        ? layout.islandPolygons
+        : [layout.boundaryPolygon];
+    for (const poly of islandPolys) {
+      if (poly.length < 3) continue;
       const shape = new THREE.Shape();
       shape.moveTo(poly[0].x, -poly[0].y);
       for (let i = 1; i < poly.length; i += 1) {
@@ -712,14 +1049,36 @@ export class ThreeWorldRenderer {
         }),
       );
       this.worldGroup.add(new THREE.Line(glowRimGeom, glowRimMat));
+
+      // Foaming shoreline surf collar where abyss water crashes against outer cliff walls
+      if (trackId === 'track_01_feed_king') {
+        const surfPts = poly.map((pt) => new THREE.Vector3(pt.x * 1.032, -1.08, pt.y * 1.038));
+        surfPts.push(new THREE.Vector3(poly[0].x * 1.032, -1.08, poly[0].y * 1.038));
+        const surfGeom = this.trackGeom(new THREE.BufferGeometry().setFromPoints(surfPts));
+        const surfMat = this.trackMat(
+          new THREE.LineBasicMaterial({
+            color: 0xbae6fd,
+            transparent: true,
+            opacity: 0.62,
+          }),
+        );
+        const surfLine = new THREE.Line(surfGeom, surfMat);
+        this.worldGroup.add(surfLine);
+        this.animatedHooks.push({
+          update: (t, beat) => {
+            surfMat.opacity = 0.42 + Math.sin(t * 2.4) * 0.18 + beat * 0.14;
+            surfLine.position.y = Math.sin(t * 2.1) * 0.05;
+          },
+        });
+      }
     }
 
-    // Shared toon materials with polygonOffset so #09090D comic edge outlines never z-fight
+    // Shared toon materials with distinct stacked brick masonry on walls + trim cap highlights
     const wallMat = this.trackMat(
       new THREE.MeshToonMaterial({
-        color: palette.wallHex,
-        bumpMap,
-        bumpScale: 0.22,
+        map: wallBrickMap,
+        bumpMap: wallBrickBump,
+        bumpScale: 0.3,
         gradientMap: toonGrad,
         polygonOffset: true,
         polygonOffsetFactor: 1,
@@ -729,6 +1088,8 @@ export class ThreeWorldRenderer {
     const trimMat = this.trackMat(
       new THREE.MeshToonMaterial({
         color: palette.trimHex,
+        bumpMap: wallBrickBump,
+        bumpScale: 0.18,
         gradientMap: toonGrad,
         polygonOffset: true,
         polygonOffsetFactor: 1,
@@ -772,12 +1133,22 @@ export class ThreeWorldRenderer {
       }),
     );
 
-    // 4. RIVERS & ARCHED STONE BRIDGES (e.g. Tape 01 Black-Water Causeway)
+    // 4. RIVERS, MULTI-TIERED STONE TERRACES, RAMPS, BRIDGES & CHOKE GATES
+    const isGorgeSplit = Boolean(layout.islandPolygons && layout.islandPolygons.length >= 2);
     for (const river of layout.riverZones) {
-      this.buildRiverZone3D(river, darkIronMat);
+      this.buildRiverZone3D(river, darkIronMat, isGorgeSplit);
+    }
+    if (layout.elevationZones && layout.elevationZones.length > 0) {
+      this.buildElevationTerraces3D(layout.elevationZones, terraceFloorMat, cliffMat, trimMat);
+    }
+    if (layout.stairRamps && layout.stairRamps.length > 0) {
+      this.buildStairRamps3D(layout.stairRamps, wallMat, trimMat);
     }
     for (const bridge of layout.bridgeSpans) {
-      this.buildArchedBridge3D(bridge, wallMat, trimMat, darkIronMat, toonGrad);
+      this.buildArchedBridge3D(bridge, layout, wallMat, bridgeDeckMat, darkIronMat, toonGrad);
+    }
+    if (layout.chokeGates && layout.chokeGates.length > 0) {
+      this.buildChokeGates3D(layout.chokeGates, wallMat, trimMat, darkIronMat, toonGrad);
     }
 
     // 5. FLOOR HAZARDS: MIST VENTS, BEAT-SYNCED CIRCUIT CONDUITS, GRAVITY WELLS
@@ -791,11 +1162,15 @@ export class ThreeWorldRenderer {
       this.buildGravityWells3D(layout.gravityWells, toonGrad);
     }
 
-    // 6. REAL 3D EXTRUDED OBSTACLES, WALLS & LANDMARKS (1:1 collision match + #09090D ink outlines!)
+    // 6. REAL 3D EXTRUDED OBSTACLES, WALLS & NON-MITERED ROUNDED BASTION PIERS
+    if (trackId === 'track_01_feed_king') {
+      this.buildRoundedCornerPiers3D(layout, wallMat, trimMat);
+    }
     for (const ob of layout.obstacles) {
       if (ob.visualHidden) continue;
       this.buildObstacleMesh3D(
         ob,
+        layout,
         trackId,
         wallMat,
         trimMat,
@@ -807,7 +1182,7 @@ export class ThreeWorldRenderer {
       );
     }
 
-    // 7. EXTRACTION ARCHWAY (Inked Glowing 3D Portal Gate at exact trigger position)
+    // 7. EXTRACTION ARCHWAY (Inked Glowing 3D Portal Gate at exact trigger position & terrace elevation)
     this.buildExtractionArch3D(
       layout,
       trackId,
@@ -819,7 +1194,7 @@ export class ThreeWorldRenderer {
       toonGrad,
     );
 
-    // 8. LYRIC-DRIVEN 3D BIOME SETPIECES, SHRINE RINGS, DYNAMIC LIGHTS & SHIFTING PARTICLES
+    // 8. LYRIC-DRIVEN 3D BIOME SETPIECES, TWIN SUMMONING CIRCLES, SHRINE RINGS, DYNAMIC LIGHTS & PARTICLES
     this.buildBiomeSetpieces3D(
       trackId,
       layout,
@@ -920,7 +1295,11 @@ export class ThreeWorldRenderer {
     });
   }
 
-  private buildRiverZone3D(river: RiverZoneSpec, curbMat: THREE.Material): void {
+  private buildRiverZone3D(
+    river: RiverZoneSpec,
+    curbMat: THREE.Material,
+    isGorgeSplit = false,
+  ): void {
     if (river.polygon.length < 3) return;
     const shape = new THREE.Shape();
     shape.moveTo(river.polygon[0].x, -river.polygon[0].y);
@@ -933,34 +1312,36 @@ export class ThreeWorldRenderer {
     const riverMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         map: riverTex,
-        polygonOffset: true,
+        polygonOffset: !isGorgeSplit,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
     );
 
+    const riverY = isGorgeSplit ? -0.95 : 0.05;
     const riverGeom = this.trackGeom(new THREE.ShapeGeometry(shape, 8));
     riverGeom.rotateX(-Math.PI * 0.5);
     const riverMesh = new THREE.Mesh(riverGeom, riverMat);
-    riverMesh.position.y = 0.05;
+    riverMesh.position.y = riverY;
     this.worldGroup.add(riverMesh);
 
-    // Inked shoreline border & glowing violet-cyan water seam
-    const shorePts = river.polygon.map((p) => new THREE.Vector3(p.x, 0.12, p.y));
-    shorePts.push(new THREE.Vector3(river.polygon[0].x, 0.12, river.polygon[0].y));
-    const shoreGeom = this.trackGeom(new THREE.BufferGeometry().setFromPoints(shorePts));
-    if (this.inkLineMat) {
-      this.worldGroup.add(new THREE.Line(shoreGeom, this.inkLineMat));
-    }
+    if (!isGorgeSplit) {
+      // Inked shoreline border & subtle raised stone curb strip flanking an inset river
+      const shorePts = river.polygon.map((p) => new THREE.Vector3(p.x, 0.12, p.y));
+      shorePts.push(new THREE.Vector3(river.polygon[0].x, 0.12, river.polygon[0].y));
+      const shoreGeom = this.trackGeom(new THREE.BufferGeometry().setFromPoints(shorePts));
+      if (this.inkLineMat) {
+        this.worldGroup.add(new THREE.Line(shoreGeom, this.inkLineMat));
+      }
 
-    // Subtle raised stone curb strip flanking the chasm river
-    const curbGeom = this.trackGeom(
-      new THREE.ExtrudeGeometry(shape, { depth: 0.18, bevelEnabled: false }),
-    );
-    curbGeom.rotateX(Math.PI * 0.5);
-    const curbMesh = new THREE.Mesh(curbGeom, curbMat);
-    curbMesh.position.y = 0.03;
-    this.worldGroup.add(curbMesh);
+      const curbGeom = this.trackGeom(
+        new THREE.ExtrudeGeometry(shape, { depth: 0.18, bevelEnabled: false }),
+      );
+      curbGeom.rotateX(Math.PI * 0.5);
+      const curbMesh = new THREE.Mesh(curbGeom, curbMat);
+      curbMesh.position.y = 0.03;
+      this.worldGroup.add(curbMesh);
+    }
 
     const fx = river.flowDirX * 0.14;
     const fy = river.flowDirY * 0.14;
@@ -971,8 +1352,205 @@ export class ThreeWorldRenderer {
     });
   }
 
+  private buildElevationTerraces3D(
+    zones: ElevationZoneSpec[],
+    floorMat: THREE.Material,
+    cliffMat: THREE.Material,
+    trimMat: THREE.Material,
+  ): void {
+    const sorted = [...zones].sort((a, b) => a.elevation - b.elevation);
+    for (const zone of sorted) {
+      if (zone.polygon.length < 3 || zone.elevation <= 0.05) continue;
+      const shape = new THREE.Shape();
+      shape.moveTo(zone.polygon[0].x, -zone.polygon[0].y);
+      for (let i = 1; i < zone.polygon.length; i += 1) {
+        shape.lineTo(zone.polygon[i].x, -zone.polygon[i].y);
+      }
+      shape.closePath();
+
+      const depth = zone.elevation + 0.14;
+      const geom = this.trackGeom(
+        new THREE.ExtrudeGeometry(shape, {
+          depth,
+          bevelEnabled: true,
+          bevelThickness: 0.1,
+          bevelSize: 0.12,
+          bevelSegments: 1,
+        }),
+      );
+      geom.rotateX(Math.PI * 0.5);
+      const mesh = new THREE.Mesh(geom, [floorMat, cliffMat]);
+      mesh.position.y = zone.elevation;
+      mesh.receiveShadow = !this.isSoftwareGl;
+      mesh.castShadow = !this.isSoftwareGl;
+      this.worldGroup.add(mesh);
+
+      // Bold Sanctuary ink contour & upper trim border along terrace rim
+      const rimPts = zone.polygon.map((p) => new THREE.Vector3(p.x, zone.elevation + 0.05, p.y));
+      rimPts.push(new THREE.Vector3(zone.polygon[0].x, zone.elevation + 0.05, zone.polygon[0].y));
+      const rimGeom = this.trackGeom(new THREE.BufferGeometry().setFromPoints(rimPts));
+      if (this.inkLineMat) {
+        this.worldGroup.add(new THREE.Line(rimGeom, this.inkLineMat));
+      }
+
+      // Highlight bevel edge band at terrace drop-off
+      const trimPts = zone.polygon.map((p) => new THREE.Vector3(p.x, zone.elevation + 0.02, p.y));
+      trimPts.push(new THREE.Vector3(zone.polygon[0].x, zone.elevation + 0.02, zone.polygon[0].y));
+      const trimGeom = this.trackGeom(new THREE.BufferGeometry().setFromPoints(trimPts));
+      const highlightMat = trimMat;
+      void highlightMat;
+      this.worldGroup.add(new THREE.Line(trimGeom, this.inkLineMat!));
+    }
+  }
+
+  private buildStairRamps3D(
+    ramps: StairRampSpec[],
+    wallMat: THREE.Material,
+    trimMat: THREE.Material,
+  ): void {
+    for (const ramp of ramps) {
+      if (ramp.id.includes('bridge')) continue;
+      const dx = ramp.x2 - ramp.x1;
+      const dy = ramp.y2 - ramp.y1;
+      const len = Math.max(0.5, Math.hypot(dx, dy));
+      const ang = Math.atan2(dy, dx);
+      const width = ramp.halfWidth * 2;
+      const steps = Math.max(3, ramp.stepCount);
+      const stepLen = len / steps;
+
+      const stairGroup = new THREE.Group();
+      stairGroup.position.set(ramp.x1, 0, ramp.y1);
+      stairGroup.rotation.y = -ang;
+
+      for (let i = 0; i < steps; i += 1) {
+        const frac = (i + 0.5) / steps;
+        const stepTop = ramp.fromElevation + (ramp.toElevation - ramp.fromElevation) * frac;
+        const slabH = Math.max(0.28, stepTop + 0.14);
+        const slabGeom = this.trackGeom(new THREE.BoxGeometry(stepLen + 0.16, slabH, width));
+        const slab = new THREE.Mesh(slabGeom, i % 2 === 0 ? trimMat : wallMat);
+        slab.position.set(stepLen * (i + 0.5), slabH * 0.5 - 0.1, 0);
+        slab.receiveShadow = !this.isSoftwareGl;
+        slab.castShadow = !this.isSoftwareGl;
+        this.addInkOutline(slab, slabGeom, 24);
+        stairGroup.add(slab);
+      }
+
+      // Low Sanctuary stone side curb stringers framing each stair entrance
+      const avgTop = Math.max(ramp.fromElevation, ramp.toElevation) + 0.35;
+      const curbGeom = this.trackGeom(new THREE.BoxGeometry(len + 0.3, avgTop * 0.72, 0.45));
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(curbGeom, wallMat);
+        curb.position.set(len * 0.5, avgTop * 0.36, side * (ramp.halfWidth + 0.18));
+        curb.castShadow = !this.isSoftwareGl;
+        this.addInkOutline(curb, curbGeom, 22);
+        stairGroup.add(curb);
+      }
+
+      this.worldGroup.add(stairGroup);
+    }
+  }
+
+  private buildChokeGates3D(
+    gates: ChokeGateSpec[],
+    wallMat: THREE.Material,
+    trimMat: THREE.Material,
+    ironMat: THREE.Material,
+    toonGrad: THREE.DataTexture,
+  ): void {
+    for (let i = 0; i < gates.length; i += 1) {
+      const gate = gates[i];
+      const g = new THREE.Group();
+      g.position.set(gate.x, gate.elevation, gate.y);
+      if (gate.orientation === 'vertical') {
+        g.rotation.y = Math.PI * 0.5;
+      }
+
+      const span = gate.halfSpan * 2;
+      const postH = Math.max(3.6, gate.archHeight - 0.8);
+      const postGeom = this.trackGeom(new THREE.CylinderGeometry(0.9, 1.15, postH, 8));
+      const leftPost = new THREE.Mesh(postGeom, wallMat);
+      leftPost.position.set(-gate.halfSpan - 0.55, postH * 0.5, 0);
+      leftPost.castShadow = !this.isSoftwareGl;
+      this.addInkOutline(leftPost, postGeom, 22);
+
+      const rightPost = new THREE.Mesh(postGeom, wallMat);
+      rightPost.position.set(gate.halfSpan + 0.55, postH * 0.5, 0);
+      rightPost.castShadow = !this.isSoftwareGl;
+      this.addInkOutline(rightPost, postGeom, 22);
+
+      // Overhead arched stone lintel framing the choke opening (overhead clearance >= 3.8u)
+      const lintelGeom = this.trackGeom(new THREE.BoxGeometry(span + 2.5, 0.95, 1.45));
+      const lintel = new THREE.Mesh(lintelGeom, trimMat);
+      lintel.position.set(0, postH + 0.45, 0);
+      lintel.castShadow = !this.isSoftwareGl;
+      this.addInkOutline(lintel, lintelGeom, 20);
+
+      // Center Sanctuary keystone crest on arch
+      const keystoneGeom = this.trackGeom(new THREE.CylinderGeometry(0.8, 0.55, 1.3, 6));
+      const keystone = new THREE.Mesh(keystoneGeom, trimMat);
+      keystone.position.set(0, postH + 0.85, 0);
+      this.addInkOutline(keystone, keystoneGeom, 22);
+
+      g.add(leftPost, rightPost, lintel, keystone);
+      this.worldGroup.add(g);
+
+      // Amber warning flame atop gate piers
+      const offset = gate.halfSpan + 0.55;
+      if (gate.orientation === 'horizontal') {
+        this.addBrazier3D(gate.x - offset, gate.elevation + postH, gate.y, ironMat, toonGrad, 0xff8a2b, i * 1.1, 14);
+        this.addBrazier3D(gate.x + offset, gate.elevation + postH, gate.y, ironMat, toonGrad, 0xff8a2b, i * 1.1 + 1.4, 14);
+      } else {
+        this.addBrazier3D(gate.x, gate.elevation + postH, gate.y - offset, ironMat, toonGrad, 0xff8a2b, i * 1.1, 14);
+        this.addBrazier3D(gate.x, gate.elevation + postH, gate.y + offset, ironMat, toonGrad, 0xff8a2b, i * 1.1 + 1.4, 14);
+      }
+    }
+  }
+
+  private buildRoundedCornerPiers3D(
+    layout: HandcraftedLevelLayout,
+    wallMat: THREE.Material,
+    trimMat: THREE.Material,
+  ): void {
+    const polys =
+      layout.islandPolygons && layout.islandPolygons.length > 0
+        ? layout.islandPolygons
+        : [layout.boundaryPolygon];
+
+    const pierGeom = this.trackGeom(new THREE.CylinderGeometry(1.45, 1.75, 3.1, 10));
+    const capGeom = this.trackGeom(new THREE.CylinderGeometry(1.75, 1.5, 0.48, 10));
+    for (const poly of polys) {
+      if (poly.length < 3) continue;
+      for (let i = 0; i < poly.length; i += 1) {
+        const pt = poly[i];
+        // Leave bridge entrances completely unobstructed (bridge pillars frame the deck flanks)
+        const onBridgeMouth = layout.bridgeSpans.some(
+          (b) =>
+            pt.x >= b.xMin - 2.6 &&
+            pt.x <= b.xMax + 2.6 &&
+            pt.y >= b.yMin - 1.2 &&
+            pt.y <= b.yMax + 1.2,
+        );
+        if (onBridgeMouth) continue;
+
+        const baseElev = getElevationAtWorld(pt.x, pt.y, layout);
+        const pier = new THREE.Mesh(pierGeom, wallMat);
+        pier.position.set(pt.x, baseElev + 1.55, pt.y);
+        pier.castShadow = !this.isSoftwareGl;
+        pier.receiveShadow = !this.isSoftwareGl;
+        this.addInkOutline(pier, pierGeom, 24);
+
+        const cap = new THREE.Mesh(capGeom, trimMat);
+        cap.position.set(pt.x, baseElev + 3.25, pt.y);
+        this.addInkOutline(cap, capGeom, 24);
+
+        this.worldGroup.add(pier, cap);
+      }
+    }
+  }
+
   private buildArchedBridge3D(
     bridge: BridgeSpanSpec,
+    layout: HandcraftedLevelLayout,
     wallMat: THREE.Material,
     trimMat: THREE.Material,
     ironMat: THREE.Material,
@@ -982,49 +1560,107 @@ export class ThreeWorldRenderer {
     const cy = (bridge.yMin + bridge.yMax) * 0.5;
     const w = Math.max(2, bridge.xMax - bridge.xMin);
     const d = Math.max(2, bridge.yMax - bridge.yMin);
+    const isNS = d > w;
 
-    // Multi-segment gently arched stone bridge deck over the river
-    const segments = 5;
-    const segW = w / segments;
-    for (let i = 0; i < segments; i += 1) {
-      const frac = (i + 0.5) / segments;
-      const archLift = Math.sin(frac * Math.PI) * 0.52;
-      const sx = bridge.xMin + segW * (i + 0.5);
-      const slabGeom = this.trackGeom(new THREE.BoxGeometry(segW + 0.14, 0.55 + archLift, d));
-      const slab = new THREE.Mesh(slabGeom, i % 2 === 0 ? trimMat : wallMat);
-      slab.position.set(sx, (0.55 + archLift) * 0.5 - 0.1, cy);
-      slab.receiveShadow = !this.isSoftwareGl;
-      slab.castShadow = !this.isSoftwareGl;
-      this.addInkOutline(slab, slabGeom, 24);
-      this.worldGroup.add(slab);
+    const southElev = getElevationAtWorld(cx, bridge.yMax + 0.4, layout);
+    const northElev = getElevationAtWorld(cx, bridge.yMin - 0.4, layout);
+    const westElev = getElevationAtWorld(bridge.xMin - 0.4, cy, layout);
+    const eastElev = getElevationAtWorld(bridge.xMax + 0.4, cy, layout);
+
+    // Multi-segment arched stone causeway aligned with bridge travel axis (N-S or E-W)
+    const segments = 7;
+    if (isNS) {
+      const segD = d / segments;
+      for (let i = 0; i < segments; i += 1) {
+        const fracNorthToSouth = (i + 0.5) / segments; // 0 = North (yMin), 1 = South (yMax)
+        const bankElev = northElev + (southElev - northElev) * fracNorthToSouth;
+        const archLift = Math.sin(fracNorthToSouth * Math.PI) * 0.36;
+        const topY = bankElev + archLift;
+        const thickness = topY + 0.65;
+        const sz = bridge.yMin + segD * (i + 0.5);
+        const slabGeom = this.trackGeom(new THREE.BoxGeometry(w, thickness, segD + 0.16));
+        const slab = new THREE.Mesh(slabGeom, i % 2 === 0 ? trimMat : wallMat);
+        slab.position.set(cx, topY - thickness * 0.5, sz);
+        slab.receiveShadow = !this.isSoftwareGl;
+        slab.castShadow = !this.isSoftwareGl;
+        this.addInkOutline(slab, slabGeom, 24);
+        this.worldGroup.add(slab);
+      }
+    } else {
+      const segW = w / segments;
+      for (let i = 0; i < segments; i += 1) {
+        const fracWestToEast = (i + 0.5) / segments;
+        const bankElev = westElev + (eastElev - westElev) * fracWestToEast;
+        const archLift = Math.sin(fracWestToEast * Math.PI) * 0.42;
+        const topY = bankElev + archLift;
+        const thickness = topY + 1.55;
+        const sx = bridge.xMin + segW * (i + 0.5);
+        const slabGeom = this.trackGeom(new THREE.BoxGeometry(segW + 0.16, thickness, d));
+        const slab = new THREE.Mesh(slabGeom, i % 2 === 0 ? trimMat : wallMat);
+        slab.position.set(sx, topY - thickness * 0.5, cy);
+        slab.receiveShadow = !this.isSoftwareGl;
+        slab.castShadow = !this.isSoftwareGl;
+        this.addInkOutline(slab, slabGeom, 24);
+        this.worldGroup.add(slab);
+      }
+
+      // Twin submerged stone gorge piers bracing the E-W arch over Black-Water River
+      for (const pxFrac of [-0.26, 0.26]) {
+        const legGeom = this.trackGeom(new THREE.BoxGeometry(2.4, 2.2, d + 1.1));
+        const leg = new THREE.Mesh(legGeom, wallMat);
+        leg.position.set(cx + w * pxFrac, -1.2, cy);
+        this.addInkOutline(leg, legGeom, 24);
+        this.worldGroup.add(leg);
+      }
     }
 
-    // Inked stone bridge parapets (north & south railings)
+    // Inked stone bridge parapets matching slope from bank to bank
+    const avgElev = isNS ? (southElev + northElev) * 0.5 : (westElev + eastElev) * 0.5;
+    const slopeAngleX = isNS ? Math.atan2(southElev - northElev, d) : 0;
+    const slopeAngleZ = !isNS ? Math.atan2(eastElev - westElev, w) : 0;
     for (const para of [bridge.leftParapet, bridge.rightParapet]) {
-      const pw = Math.max(1.2, para.halfW * 2);
-      const pd = Math.max(0.6, para.halfH * 2);
+      const pw = Math.max(0.85, para.halfW * 2);
+      const pd = Math.max(0.85, para.halfH * 2);
       const ph = 1.45;
       const paraGeom = this.trackGeom(new THREE.BoxGeometry(pw, ph, pd));
       const paraMesh = new THREE.Mesh(paraGeom, wallMat);
-      paraMesh.position.set(para.x, ph * 0.5 + 0.25, para.y);
+      paraMesh.position.set(para.x, avgElev + ph * 0.5 + 0.18, para.y);
+      if (isNS) paraMesh.rotation.x = slopeAngleX;
+      else paraMesh.rotation.z = slopeAngleZ;
       paraMesh.castShadow = !this.isSoftwareGl;
       this.addInkOutline(paraMesh, paraGeom, 24);
       this.worldGroup.add(paraMesh);
     }
 
-    // Bridge corner pillars + flickering gothic braziers
+    // Bridge corner pillars + flickering gothic braziers at exact bank elevation
     for (let i = 0; i < bridge.pillars.length; i += 1) {
       const pil = bridge.pillars[i];
+      const pilBaseElev = isNS
+        ? pil.y < cy
+          ? northElev
+          : southElev
+        : pil.x < cx
+          ? westElev
+          : eastElev;
       const r = pil.radius ?? Math.max(pil.halfW, pil.halfH, 0.7);
-      const pilGeom = this.trackGeom(new THREE.BoxGeometry(r * 1.85, 2.5, r * 1.85));
+      const pilGeom = this.trackGeom(new THREE.CylinderGeometry(r * 0.92, r * 1.1, 2.5, 8));
       const pilMesh = new THREE.Mesh(pilGeom, trimMat);
-      pilMesh.position.set(pil.x, 1.25, pil.y);
+      pilMesh.position.set(pil.x, pilBaseElev + 1.25, pil.y);
       pilMesh.castShadow = !this.isSoftwareGl;
       this.addInkOutline(pilMesh, pilGeom, 24);
       this.worldGroup.add(pilMesh);
 
       if (i % 2 === 0) {
-        this.addBrazier3D(pil.x, 2.52, pil.y, ironMat, toonGrad, 0xff8a2b, i * 1.7 + cx * 0.1, 16);
+        this.addBrazier3D(
+          pil.x,
+          pilBaseElev + 2.52,
+          pil.y,
+          ironMat,
+          toonGrad,
+          0xff8a2b,
+          i * 1.7 + cx * 0.1 + cy * 0.07,
+          16,
+        );
       }
     }
   }
@@ -1216,6 +1852,7 @@ export class ThreeWorldRenderer {
 
   private buildObstacleMesh3D(
     ob: LevelObstacleSpec,
+    layout: HandcraftedLevelLayout,
     trackId: string,
     wallMat: THREE.Material,
     trimMat: THREE.Material,
@@ -1226,6 +1863,7 @@ export class ThreeWorldRenderer {
     toonGrad: THREE.DataTexture,
   ): void {
     const h = Math.max(1.4, Math.min(7.8, ob.heightUnits * 0.86));
+    const baseElev = getElevationAtWorld(ob.x, ob.y, layout);
 
     // === BESPOKE LANDMARK OVERRIDES BY OBSTACLE ID / SPRITE KEY ===
 
@@ -1670,7 +2308,7 @@ export class ThreeWorldRenderer {
       const sides = ob.role === 'well' ? 12 : 8;
       const cylGeom = this.trackGeom(new THREE.CylinderGeometry(r * 0.88, r, h, sides));
       const mesh = new THREE.Mesh(cylGeom, wallMat);
-      mesh.position.set(ob.x, h * 0.5, ob.y);
+      mesh.position.set(ob.x, baseElev + h * 0.5, ob.y);
       mesh.castShadow = !this.isSoftwareGl;
       mesh.receiveShadow = !this.isSoftwareGl;
       this.addInkOutline(mesh, cylGeom, 22);
@@ -1684,11 +2322,22 @@ export class ThreeWorldRenderer {
           : secondaryMat,
       );
       cap.rotation.x = Math.PI * 0.5;
-      cap.position.set(ob.x, h + 0.08, ob.y);
+      cap.position.set(ob.x, baseElev + h + 0.08, ob.y);
       this.worldGroup.add(cap);
 
       if (ob.id === 'fk_ossuary_well') {
-        this.addBrazier3D(ob.x, h + 0.1, ob.y, ironMat, toonGrad, 0xb347ff, 0.7, 20);
+        this.addBrazier3D(ob.x, baseElev + h + 0.1, ob.y, ironMat, toonGrad, 0xb347ff, 0.7, 20);
+      } else if (trackId === 'track_01_feed_king' && ob.role === 'ruin_pillar') {
+        this.addBrazier3D(
+          ob.x,
+          baseElev + h + 0.08,
+          ob.y,
+          ironMat,
+          toonGrad,
+          0xff8a2b,
+          ob.x * 0.13 + ob.y * 0.07,
+          15,
+        );
       }
       return;
     }
@@ -1702,9 +2351,14 @@ export class ThreeWorldRenderer {
       const ang = Math.atan2(dy, dx);
       const mx = (ob.wallStart.x + ob.wallEnd.x) * 0.5;
       const my = (ob.wallStart.y + ob.wallEnd.y) * 0.5;
+      const wallBaseElev = Math.max(
+        getElevationAtWorld(ob.wallStart.x, ob.wallStart.y, layout),
+        getElevationAtWorld(ob.wallEnd.x, ob.wallEnd.y, layout),
+        baseElev,
+      );
 
       const wallGroup = new THREE.Group();
-      wallGroup.position.set(mx, 0, my);
+      wallGroup.position.set(mx, wallBaseElev, my);
       wallGroup.rotation.y = -ang;
 
       const bodyGeom = this.trackGeom(new THREE.BoxGeometry(len, h, thickness));
@@ -1847,8 +2501,9 @@ export class ThreeWorldRenderer {
     toonGrad: THREE.DataTexture,
   ): void {
     const arch = layout.extractionArch;
+    const archBaseElev = getElevationAtWorld(arch.anchorX, arch.anchorY + 1.2, layout);
     const archGroup = new THREE.Group();
-    archGroup.position.set(arch.anchorX, 0, arch.anchorY);
+    archGroup.position.set(arch.anchorX, archBaseElev, arch.anchorY);
 
     const pillarGeom = this.trackGeom(new THREE.CylinderGeometry(1.0, 1.25, 6.4, 8));
     const leftPillar = new THREE.Mesh(pillarGeom, wallMat);
@@ -1900,8 +2555,26 @@ export class ThreeWorldRenderer {
       const ironMat = this.trackMat(
         new THREE.MeshToonMaterial({ color: 0x1e242d, gradientMap: toonGrad }),
       );
-      this.addBrazier3D(arch.anchorX - 5.6, 0, arch.anchorY + 1.8, ironMat, toonGrad, 0xff8a2b, 0.3, 18);
-      this.addBrazier3D(arch.anchorX + 5.6, 0, arch.anchorY + 1.8, ironMat, toonGrad, 0xff8a2b, 1.9, 18);
+      this.addBrazier3D(
+        arch.anchorX - 5.6,
+        archBaseElev,
+        arch.anchorY + 1.8,
+        ironMat,
+        toonGrad,
+        0xff8a2b,
+        0.3,
+        18,
+      );
+      this.addBrazier3D(
+        arch.anchorX + 5.6,
+        archBaseElev,
+        arch.anchorY + 1.8,
+        ironMat,
+        toonGrad,
+        0xff8a2b,
+        1.9,
+        18,
+      );
     }
 
     // Live vertical extraction beacon column (ignites smoothly when Halfway Extraction Portal opens!)
@@ -2094,28 +2767,29 @@ export class ThreeWorldRenderer {
     secondaryMat: THREE.Material,
     toonGrad: THREE.DataTexture,
   ): void {
-    // Shrine pad glowing floor rings (for all levels)
+    // Shrine pad glowing floor rings (anchored cleanly onto each pad's exact terrace elevation)
     for (let i = 0; i < layout.shrinePads.length; i += 1) {
       const pad = layout.shrinePads[i];
+      const padElev = getElevationAtWorld(pad.x, pad.y, layout);
       const ring = new THREE.Mesh(
         this.trackGeom(new THREE.TorusGeometry(2.4, 0.16, 8, 24)),
         secondaryMat,
       );
       ring.rotation.x = Math.PI * 0.5;
-      ring.position.set(pad.x, 0.1, pad.y);
+      ring.position.set(pad.x, padElev + 0.1, pad.y);
       this.worldGroup.add(ring);
-      this.addDynamicLight(pad.x, 2.2, pad.y, palette.secondaryHex, 15, 17, i * 1.9, 6);
+      this.addDynamicLight(pad.x, padElev + 2.2, pad.y, palette.secondaryHex, 15, 17, i * 1.9, 6);
     }
 
-    // Hand-inked 3D Abyss Parallax Rock Spires surrounding the floating island for 2.5D depth
+    // Hand-inked 3D Abyss Parallax Rock Spires & Outer Clifftop Plinths surrounding the arena
     const spireSpots: Array<[number, number, number, number]> = [
-      [-64, -30, 5.2, 14],
-      [64, -28, 4.8, 13],
-      [-68, 2, 6.0, 16],
-      [68, 4, 5.6, 15],
-      [-58, 34, 4.4, 12],
-      [58, 34, 4.6, 13],
-      [0, -48, 6.4, 17],
+      [-74, -38, 6.2, 16],
+      [74, -36, 5.8, 15],
+      [-78, 4, 6.6, 17],
+      [78, 6, 6.4, 16],
+      [-68, 42, 5.2, 14],
+      [68, 42, 5.4, 14],
+      [0, -56, 7.2, 18],
     ];
     for (let i = 0; i < spireSpots.length; i += 1) {
       const [sx, sz, sr, sh] = spireSpots[i];
@@ -2127,32 +2801,123 @@ export class ThreeWorldRenderer {
       this.worldGroup.add(spire);
     }
 
-    // Biome-specific hand-crafted 3D floor centerpiece decal (polygonOffset so zero z-fighting)
-    const floorDecalMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: palette.accentHex,
-        transparent: true,
-        opacity: 0.24,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    );
-    const centerRing = new THREE.Mesh(
-      this.trackGeom(new THREE.RingGeometry(6.8, 7.6, 32)),
-      floorDecalMat,
-    );
-    centerRing.rotation.x = -Math.PI * 0.5;
-    centerRing.position.set(0, 0.04, 0.5);
-    this.worldGroup.add(centerRing);
+    if (trackId === 'track_01_feed_king') {
+      // Grounded outer clifftop slate rock shelves & jagged sea-stack buttresses jutting from the surrounding black water
+      const cliffLedges: Array<[number, number, number, number, number]> = [
+        [-58, -19, 11, 16, 0.25],
+        [57, -18, 12, 17, -0.28],
+        [-59, 13, 11, 18, -0.2],
+        [58, 13, 11, 18, 0.22],
+        [-32, 33, 20, 10, 0.12],
+        [30, 32, 20, 10, -0.14],
+        [-28, -33, 18, 10, -0.22],
+        [32, -35, 20, 11, 0.2],
+      ];
+      for (const [lx, lz, lw, ld, lrot] of cliffLedges) {
+        const ledgeGeom = this.trackGeom(new THREE.BoxGeometry(lw, 4.2, ld));
+        const ledge = new THREE.Mesh(ledgeGeom, wallMat);
+        ledge.position.set(lx, -2.1, lz);
+        ledge.rotation.y = lrot;
+        this.addInkOutline(ledge, ledgeGeom, 24);
+        this.worldGroup.add(ledge);
+      }
+
+      // Foaming chasm waterfalls cascading off the north & south river gorge shelves
+      const fallMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xbae6fd,
+          transparent: true,
+          opacity: 0.48,
+        }),
+      );
+      for (const fz of [-33.5, 33.5]) {
+        const fallGeom = this.trackGeom(new THREE.PlaneGeometry(14.5, 4.8));
+        const fall = new THREE.Mesh(fallGeom, fallMat);
+        fall.rotation.x = -Math.PI * 0.26;
+        fall.position.set(0.2, -1.65, fz);
+        this.worldGroup.add(fall);
+      }
+
+      // West Wing SW Lager Bot Forge Hearth (molten ember pit + inked iron anvil next to Forge Monolith)
+      const forgeGroup = new THREE.Group();
+      forgeGroup.position.set(-40.3, getElevationAtWorld(-40.3, 16.2, layout), 16.2);
+      const hearthRingGeom = this.trackGeom(new THREE.CylinderGeometry(3.4, 3.8, 0.42, 10));
+      const hearthRing = new THREE.Mesh(hearthRingGeom, trimMat);
+      hearthRing.position.y = 0.21;
+      this.addInkOutline(hearthRing, hearthRingGeom, 22);
+      const emberPool = new THREE.Mesh(
+        this.trackGeom(new THREE.CircleGeometry(2.75, 12)),
+        secondaryMat,
+      );
+      emberPool.rotation.x = -Math.PI * 0.5;
+      emberPool.position.y = 0.44;
+      const anvilBaseGeom = this.trackGeom(new THREE.BoxGeometry(1.1, 0.65, 0.7));
+      const anvilBase = new THREE.Mesh(anvilBaseGeom, ironMat);
+      anvilBase.position.set(2.8, 0.33, -1.6);
+      this.addInkOutline(anvilBase, anvilBaseGeom, 20);
+      const anvilHornGeom = this.trackGeom(new THREE.ConeGeometry(0.45, 1.35, 5));
+      const anvilHorn = new THREE.Mesh(anvilHornGeom, ironMat);
+      anvilHorn.rotation.z = -Math.PI * 0.5;
+      anvilHorn.position.set(2.8, 0.72, -1.6);
+      this.addInkOutline(anvilHorn, anvilHornGeom, 20);
+      forgeGroup.add(hearthRing, emberPool, anvilBase, anvilHorn);
+      this.worldGroup.add(forgeGroup);
+      this.addDynamicLight(-40.3, 2.8, 16.2, 0xff8a2b, 20, 18, 0.9, 8);
+
+      // Twin Identical 8.2u Flat Sanctuary Star-of-David Summoning Circles
+      // (Identical diameter 8.2u, identical angle 0, identical flat floor-perspective aspect)
+      const runeTex = this.trackTex(createSummoningCircleTexture());
+      const runeMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: runeTex,
+          transparent: true,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        }),
+      );
+      const circleSpots = [
+        { x: layout.spawnPoint.x, y: layout.spawnPoint.y },
+        { x: layout.extractionArch.triggerX, y: layout.extractionArch.triggerY },
+      ];
+      const decalGeom = this.trackGeom(new THREE.PlaneGeometry(8.2, 8.2));
+      for (const spot of circleSpots) {
+        const surfElev = getElevationAtWorld(spot.x, spot.y, layout);
+        const decal = new THREE.Mesh(decalGeom, runeMat);
+        decal.rotation.x = -Math.PI * 0.5;
+        decal.position.set(spot.x, surfElev + 0.06, spot.y);
+        this.worldGroup.add(decal);
+        this.addDynamicLight(spot.x, surfElev + 2.4, spot.y, palette.accentHex, 14, 15, spot.y * 0.1, 6);
+      }
+    } else {
+      // Biome-specific hand-crafted 3D floor centerpiece decal (polygonOffset so zero z-fighting)
+      const floorDecalMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: palette.accentHex,
+          transparent: true,
+          opacity: 0.24,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+      );
+      const centerRing = new THREE.Mesh(
+        this.trackGeom(new THREE.RingGeometry(6.8, 7.6, 32)),
+        floorDecalMat,
+      );
+      centerRing.rotation.x = -Math.PI * 0.5;
+      centerRing.position.set(0, 0.04, 0.5);
+      this.worldGroup.add(centerRing);
+    }
 
     if (trackId === 'track_01_feed_king') {
-      // Towering Inked 3D CRT Monitor Monoliths rising out of the outer chasm!
+      // Towering Inked 3D CRT Monitor Monoliths rising out of the outer chasm surrounding the 132x92 courtyard
       const crtSpots: Array<[number, number, number]> = [
-        [-45, -23, 0.4],
-        [45, -21, -0.45],
-        [-49, 11, 0.25],
-        [49, 12, -0.3],
+        [-58, -32, 0.4],
+        [58, -30, -0.45],
+        [-62, 16, 0.25],
+        [62, 16, -0.3],
       ];
       for (let i = 0; i < crtSpots.length; i += 1) {
         const [x, z, rot] = crtSpots[i];

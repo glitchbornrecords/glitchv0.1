@@ -594,6 +594,7 @@ export interface HudSnapshot {
     arenaRadius: number;
     visionRadius: number;
     boundaryPoints: Array<{ x: number; y: number }>;
+    islands?: Array<Array<{ x: number; y: number }>>;
     exploredCells: Array<{ x: number; y: number; visible: boolean }>;
     enemies: Array<{ x: number; y: number; isBoss: boolean }>;
     shrines: Array<{ x: number; y: number; activated: boolean }>;
@@ -601,6 +602,17 @@ export interface HudSnapshot {
     extractionPortal?: { x: number; y: number; active: boolean; charge: number } | null;
     rivers?: Array<Array<{ x: number; y: number }>>;
     bridges?: Array<Array<{ x: number; y: number }>>;
+    elevationZones?: Array<{
+      polygon: Array<{ x: number; y: number }>;
+      elevation: number;
+    }>;
+    stairRamps?: Array<{
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      halfWidth: number;
+    }>;
     obstacles?: Array<{
       x: number;
       y: number;

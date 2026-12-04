@@ -234,7 +234,17 @@ export const GameHud: React.FC<GameHudProps> = ({
                 strokeWidth="0.9"
                 strokeDasharray="1.8 3.2"
               />
-              {boundaryPolyline ? (
+              {hud.minimap.islands && hud.minimap.islands.length > 0 ? (
+                hud.minimap.islands.map((poly, idx) => (
+                  <polygon
+                    key={`isl_${idx}`}
+                    points={poly.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')}
+                    fill="#08070E"
+                    stroke="#4B3E31"
+                    strokeWidth="1.5"
+                  />
+                ))
+              ) : boundaryPolyline ? (
                 <polygon
                   points={boundaryPolyline}
                   fill="#08070E"
@@ -261,6 +271,30 @@ export const GameHud: React.FC<GameHudProps> = ({
                   height="3.5"
                   rx="0.4"
                   fill={cell.visible ? 'rgba(154, 126, 98, 0.72)' : 'rgba(84, 68, 54, 0.52)'}
+                />
+              ))}
+
+              {hud.minimap.elevationZones?.map((ez, idx) => (
+                <polygon
+                  key={`ez_${idx}`}
+                  points={ez.polygon.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+                  fill={ez.elevation >= 1.8 ? 'rgba(130, 146, 178, 0.36)' : 'rgba(104, 118, 148, 0.28)'}
+                  stroke={ez.elevation >= 1.8 ? '#A8B8D8' : '#7888A8'}
+                  strokeWidth="0.65"
+                />
+              ))}
+
+              {hud.minimap.stairRamps?.map((sr, idx) => (
+                <line
+                  key={`sr_${idx}`}
+                  x1={sr.x1}
+                  y1={sr.y1}
+                  x2={sr.x2}
+                  y2={sr.y2}
+                  stroke="#E5B869"
+                  strokeWidth={Math.max(1.8, sr.halfWidth * 1.4)}
+                  strokeOpacity="0.45"
+                  strokeLinecap="butt"
                 />
               ))}
 
@@ -596,7 +630,11 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-end gap-1.5 sm:gap-2">
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          className="pointer-events-auto flex touch-manipulation items-end gap-1.5 sm:gap-2"
+        >
           <button
             type="button"
             onClick={onOpenPause}

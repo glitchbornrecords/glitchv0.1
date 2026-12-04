@@ -191,6 +191,37 @@ export interface ExtractionArchSpec {
   label: string;
 }
 
+export interface ElevationZoneSpec {
+  id: string;
+  label: string;
+  polygon: LevelPoint[];
+  elevation: number;
+}
+
+export interface StairRampSpec {
+  id: string;
+  label: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  halfWidth: number;
+  fromElevation: number;
+  toElevation: number;
+  stepCount: number;
+}
+
+export interface ChokeGateSpec {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  halfSpan: number;
+  orientation: 'horizontal' | 'vertical';
+  elevation: number;
+  archHeight: number;
+}
+
 export interface HandcraftedLevelLayout {
   trackId: string;
   arenaName: string;
@@ -205,6 +236,8 @@ export interface HandcraftedLevelLayout {
   landscapeWorldW: number;
   landscapeWorldH: number;
   boundaryPolygon: LevelPoint[];
+  /** Optional split island landmasses (e.g., Feed King West & East wings separated by N-S river canyon) */
+  islandPolygons?: LevelPoint[][];
   rooms: LevelRoomNode[];
   /** Standalone Y-sorted walls, dead zones (desk, MRI pit, well, crib, clock, cages, reactor), and props */
   obstacles: LevelObstacleSpec[];
@@ -212,6 +245,12 @@ export interface HandcraftedLevelLayout {
   riverZones: RiverZoneSpec[];
   /** Standalone walkable stone bridges spanning over rivers with side parapet borders */
   bridgeSpans: BridgeSpanSpec[];
+  /** Optional multi-tiered stone plateau zones with world Y-up elevation */
+  elevationZones?: ElevationZoneSpec[];
+  /** Optional walkable stairways/ramps connecting elevation tiers */
+  stairRamps?: StairRampSpec[];
+  /** Optional framed stone choke arches marking tactical bottlenecks */
+  chokeGates?: ChokeGateSpec[];
   /** Optional walkable floor hazard vents (e.g. Cursery Rhymez Toxic Nursery Mist vents) */
   mistVents?: MistVentZoneSpec[];
   /** Optional beat-synced Live Circuit Conduits (Steel & Flesh voltage strips) */
@@ -394,6 +433,79 @@ function makeBridgeSpec(
   };
 }
 
+function makeEastWestBridgeSpec(
+  id: string,
+  label: string,
+  centerY: number,
+  xMin: number,
+  xMax: number,
+  walkableWidth: number,
+): BridgeSpanSpec {
+  const halfDeck = walkableWidth * 0.5;
+  const parapetHalfH = 0.65;
+  const bridgeLen = xMax - xMin;
+  const cx = (xMin + xMax) * 0.5;
+  const northCenter = centerY - halfDeck - parapetHalfH;
+  const southCenter = centerY + halfDeck + parapetHalfH;
+
+  const makeParapet = (side: 'north' | 'south', py: number): LevelObstacleSpec => ({
+    id: `${id}_${side}_parapet`,
+    kind: 'wall',
+    role: 'bridge_parapet',
+    shape: 'rect',
+    x: Number(cx.toFixed(2)),
+    y: Number(py.toFixed(2)),
+    halfW: Number((bridgeLen * 0.5).toFixed(2)),
+    halfH: parapetHalfH,
+    heightUnits: 1.45,
+    blocksMovement: true,
+    blocksProjectiles: false,
+    blocksAllProjectiles: false,
+    label: `${label} Parapet`,
+    visualHidden: true,
+  });
+
+  const pillarOffsets: Array<[string, number, number]> = [
+    ['nw', xMin + 0.5, northCenter],
+    ['sw', xMin + 0.5, southCenter],
+    ['ne', xMax - 0.5, northCenter],
+    ['se', xMax - 0.5, southCenter],
+  ];
+
+  return {
+    id,
+    label,
+    xMin,
+    xMax,
+    yMin: centerY - halfDeck,
+    yMax: centerY + halfDeck,
+    deckPolygon: [
+      { x: xMin, y: centerY - halfDeck - 0.25 },
+      { x: xMax, y: centerY - halfDeck - 0.25 },
+      { x: xMax, y: centerY + halfDeck + 0.25 },
+      { x: xMin, y: centerY + halfDeck + 0.25 },
+    ],
+    leftParapet: makeParapet('north', northCenter),
+    rightParapet: makeParapet('south', southCenter),
+    pillars: pillarOffsets.map(([tag, px, py]) => ({
+      id: `${id}_pillar_${tag}`,
+      kind: 'wall',
+      role: 'ruin_pillar',
+      shape: 'rect',
+      x: Number(px.toFixed(2)),
+      y: Number(py.toFixed(2)),
+      halfW: 0.9,
+      halfH: 0.9,
+      heightUnits: 2.6,
+      blocksMovement: true,
+      blocksProjectiles: true,
+      blocksAllProjectiles: false,
+      label: 'Bridge Pillar',
+      spriteKey: 'fk_gargoyle_post',
+    })),
+  };
+}
+
 function computePolygonAabb(pts: LevelPoint[]): {
   minX: number;
   maxX: number;
@@ -458,18 +570,22 @@ function buildArenaChunks(
   obstacles: LevelObstacleSpec[],
   riverZones: RiverZoneSpec[],
   bridgeSpans: BridgeSpanSpec[],
+  worldW = ARENA_WORLD_W,
+  worldH = ARENA_WORLD_H,
 ): ArenaChunkCell[] {
   const chunks: ArenaChunkCell[] = [];
-  const halfW = ARENA_WORLD_W * 0.5;
-  const halfH = ARENA_WORLD_H * 0.5;
+  const halfW = worldW * 0.5;
+  const halfH = worldH * 0.5;
+  const chunkW = worldW / ARENA_CHUNK_COLS;
+  const chunkH = worldH / ARENA_CHUNK_ROWS;
 
   for (let row = 0; row < ARENA_CHUNK_ROWS; row += 1) {
     for (let col = 0; col < ARENA_CHUNK_COLS; col += 1) {
       const index = row * ARENA_CHUNK_COLS + col;
-      const xMin = -halfW + col * ARENA_CHUNK_W;
-      const xMax = xMin + ARENA_CHUNK_W;
-      const yMin = -halfH + row * ARENA_CHUNK_H;
-      const yMax = yMin + ARENA_CHUNK_H;
+      const xMin = -halfW + col * chunkW;
+      const xMax = xMin + chunkW;
+      const yMin = -halfH + row * chunkH;
+      const yMax = yMin + chunkH;
       const cell: ArenaChunkCell = {
         index,
         col,
@@ -529,209 +645,391 @@ export function getChunkIndexAtWorld(
 }
 
 // =========================================================================
-// BUILD TRACK 01 (FEED KING) STANDALONE OBJECTS
+// BUILD TRACK 01 (FEED KING) — GITHUB GLITVH-0.0 TWIN-WING OSSUARY & N-S CAUSEWAY (122 x 74)
+// Exact West & East Island Wing silhouettes + North-South Black-Water River + Twin E-W Bridges
 // =========================================================================
+const FEED_KING_WORLD_W = 122;
+const FEED_KING_WORLD_H = 74;
+
+const FEED_KING_WEST_ISLAND: LevelPoint[] = [
+  { x: -47.5, y: -24.0 },
+  { x: -8.6, y: -24.0 },
+  { x: -7.0, y: -13.6 },
+  { x: -5.5, y: 0.0 },
+  { x: -7.0, y: 13.6 },
+  { x: -8.6, y: 24.0 },
+  { x: -45.5, y: 24.0 },
+  { x: -50.0, y: 10.4 },
+  { x: -49.6, y: -9.8 },
+];
+
+const FEED_KING_EAST_ISLAND: LevelPoint[] = [
+  { x: 6.8, y: -26.6 },
+  { x: 44.8, y: -26.6 },
+  { x: 48.4, y: -11.7 },
+  { x: 47.8, y: 9.8 },
+  { x: 43.5, y: 23.4 },
+  { x: 6.8, y: 23.4 },
+  { x: 6.2, y: 13.6 },
+  { x: 8.0, y: 0.0 },
+  { x: 6.2, y: -13.6 },
+];
+
 const FEED_KING_BOUNDARY: LevelPoint[] = [
-  { x: -11.5, y: -23.5 },
-  { x: 11.5, y: -23.5 },
-  { x: 22.5, y: -17.5 },
-  { x: 29.5, y: -10.5 },
-  { x: 40.5, y: -9.5 },
-  { x: 45.0, y: 0.0 },
-  { x: 41.5, y: 12.5 },
-  { x: 29.0, y: 21.5 },
-  { x: 13.0, y: 23.5 },
-  { x: 10.0, y: 28.5 },
-  { x: -10.0, y: 28.5 },
-  { x: -13.0, y: 23.5 },
-  { x: -29.0, y: 21.5 },
-  { x: -41.5, y: 12.5 },
-  { x: -45.0, y: 0.0 },
-  { x: -40.5, y: -9.5 },
-  { x: -29.5, y: -10.5 },
-  { x: -22.5, y: -17.5 },
+  { x: -47.5, y: -24.0 },
+  { x: -8.6, y: -24.0 },
+  { x: 6.8, y: -26.6 },
+  { x: 44.8, y: -26.6 },
+  { x: 48.4, y: -11.7 },
+  { x: 47.8, y: 9.8 },
+  { x: 43.5, y: 23.4 },
+  { x: 6.8, y: 23.4 },
+  { x: -8.6, y: 24.0 },
+  { x: -45.5, y: 24.0 },
+  { x: -50.0, y: 10.4 },
+  { x: -49.6, y: -9.8 },
+];
+
+const FEED_KING_ELEVATION_ZONES: ElevationZoneSpec[] = [
+  {
+    id: 'fk_west_ossuary_dais',
+    label: 'Stepped West Ossuary Terrace (+1)',
+    elevation: 1.0,
+    polygon: makeOctagonPolygon(-28.0, 0.6, 9.0, 9.0, 2.6),
+  },
+  {
+    id: 'fk_east_crown_terrace',
+    label: 'East Crown Sanctum Terrace (+1)',
+    elevation: 1.05,
+    polygon: [
+      { x: 19.5, y: -26.4 },
+      { x: 44.6, y: -26.4 },
+      { x: 47.6, y: -11.7 },
+      { x: 47.0, y: -7.5 },
+      { x: 19.5, y: -7.5 },
+    ],
+  },
+];
+
+const FEED_KING_STAIR_RAMPS: StairRampSpec[] = [
+  {
+    id: 'fk_ramp_dais_north',
+    label: 'Ossuary Terrace North Steps',
+    x1: -28.0,
+    y1: -12.2,
+    x2: -28.0,
+    y2: -7.8,
+    halfWidth: 2.7,
+    fromElevation: 0.0,
+    toElevation: 1.0,
+    stepCount: 5,
+  },
+  {
+    id: 'fk_ramp_dais_south',
+    label: 'Ossuary Terrace South Steps',
+    x1: -28.0,
+    y1: 13.4,
+    x2: -28.0,
+    y2: 9.0,
+    halfWidth: 2.7,
+    fromElevation: 0.0,
+    toElevation: 1.0,
+    stepCount: 5,
+  },
+  {
+    id: 'fk_ramp_dais_east',
+    label: 'Ossuary Terrace East Steps',
+    x1: -15.2,
+    y1: 0.6,
+    x2: -19.6,
+    y2: 0.6,
+    halfWidth: 2.7,
+    fromElevation: 0.0,
+    toElevation: 1.0,
+    stepCount: 5,
+  },
+  {
+    id: 'fk_ramp_crown_west',
+    label: 'Northern Crown West Ascent',
+    x1: 15.5,
+    y1: -13.6,
+    x2: 20.2,
+    y2: -13.6,
+    halfWidth: 3.7,
+    fromElevation: 0.0,
+    toElevation: 1.05,
+    stepCount: 6,
+  },
+  {
+    id: 'fk_ramp_crown_south',
+    label: 'Northern Crown South Ascent',
+    x1: 31.5,
+    y1: -3.6,
+    x2: 31.5,
+    y2: -8.2,
+    halfWidth: 3.4,
+    fromElevation: 0.0,
+    toElevation: 1.05,
+    stepCount: 6,
+  },
+];
+
+const FEED_KING_CHOKE_GATES: ChokeGateSpec[] = [
+  {
+    id: 'fk_gate_north_bridge',
+    label: 'North Bridge Choke Gate',
+    x: -7.4,
+    y: -13.6,
+    halfSpan: 3.9,
+    orientation: 'vertical',
+    elevation: 0.0,
+    archHeight: 5.2,
+  },
+  {
+    id: 'fk_gate_south_bridge',
+    label: 'South Bridge Choke Gate',
+    x: -7.4,
+    y: 13.6,
+    halfSpan: 3.9,
+    orientation: 'vertical',
+    elevation: 0.0,
+    archHeight: 5.2,
+  },
+  {
+    id: 'fk_gate_east_crown',
+    label: 'Crown Sanctum Choke Arch',
+    x: 19.5,
+    y: -13.6,
+    halfSpan: 4.1,
+    orientation: 'vertical',
+    elevation: 1.05,
+    archHeight: 5.8,
+  },
 ];
 
 const FEED_KING_RIVER: RiverZoneSpec = {
   id: 'fk_black_water_river',
-  label: 'Black-Water Causeway River',
-  shoreCurbWidth: 0.85,
-  flowDirX: 1,
-  flowDirY: 0.12,
+  label: 'Black-Water Chasm River',
+  shoreCurbWidth: 0.9,
+  flowDirX: 0,
+  flowDirY: 1,
   polygon: [
-    // North shoreline flowing left-to-right across the causeway
-    { x: -33.5, y: -12.5 },
-    { x: -25.5, y: -5.5 },
-    { x: -12.0, y: -2.0 },
-    { x: 0.0, y: -0.5 },
-    { x: 12.5, y: -2.0 },
-    { x: 25.5, y: -5.5 },
-    { x: 33.5, y: -12.5 },
-    // East chasm turn-back
-    { x: 36.5, y: -7.5 },
-    { x: 27.5, y: 1.5 },
-    { x: 13.5, y: 5.5 },
-    { x: 0.0, y: 7.2 },
-    { x: -13.5, y: 5.5 },
-    { x: -27.5, y: 1.5 },
-    { x: -36.5, y: -7.5 },
+    { x: -10.5, y: -36.0 },
+    { x: 8.5, y: -36.0 },
+    { x: 7.4, y: -13.6 },
+    { x: 9.0, y: 0.0 },
+    { x: 7.4, y: 13.6 },
+    { x: 8.8, y: 36.0 },
+    { x: -10.5, y: 36.0 },
+    { x: -7.8, y: 13.6 },
+    { x: -6.2, y: 0.0 },
+    { x: -7.8, y: -13.6 },
   ],
 };
 
-const FEED_KING_WEST_BRIDGE = makeBridgeSpec(
-  'fk_west_bridge',
-  'West Stone Arch Bridge',
-  -18.5,
-  -7.5,
-  9.5,
-  8.0,
+const FEED_KING_NORTH_BRIDGE = makeEastWestBridgeSpec(
+  'fk_north_bridge',
+  'North Stone Arch Bridge',
+  -13.6,
+  -9.8,
+  9.8,
+  7.6,
 );
 
-const FEED_KING_EAST_BRIDGE = makeBridgeSpec(
-  'fk_east_bridge',
-  'East Stone Arch Bridge',
-  19.5,
-  -7.5,
-  9.5,
-  8.0,
+const FEED_KING_SOUTH_BRIDGE = makeEastWestBridgeSpec(
+  'fk_south_bridge',
+  'South Stone Arch Bridge',
+  13.6,
+  -9.8,
+  9.8,
+  7.6,
 );
 
-const FEED_KING_BRIDGES: BridgeSpanSpec[] = [FEED_KING_WEST_BRIDGE, FEED_KING_EAST_BRIDGE];
+const FEED_KING_BRIDGES: BridgeSpanSpec[] = [FEED_KING_NORTH_BRIDGE, FEED_KING_SOUTH_BRIDGE];
 
 const FEED_KING_OBSTACLES: LevelObstacleSpec[] = [
-  // Continuous Sanctuary Clifftop Stone Parapet Ring (uniform masonry course & rounded/interlocked corner piers)
-  makeWallSegment('fk_wall_n_left', -11.5, -24.2, -4.6, -24.2, 1.8, 2.8, 'Sanctum Parapet', {
+  // West Island Wing Continuous Sanctuary Clifftop Masonry Perimeter (clean bridge openings at y = ±13.6)
+  makeWallSegment('fk_w_wall_n', -47.9, -24.7, -8.4, -24.7, 1.85, 2.85, 'West Sanctum North Wall', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('fk_w_wall_nw', -50.2, -9.8, -47.9, -24.7, 1.85, 2.75, 'Northwest Cliff Wall', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  // Physics-only northern archway threshold cap so hero/enemies never clip through the top gap
+  makeWallSegment('fk_w_wall_w', -50.6, 10.4, -50.2, -9.8, 1.85, 2.65, 'West Ossuary Cliff Wall', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+  }),
+  makeWallSegment('fk_w_wall_sw', -46.0, 24.7, -50.6, 10.4, 1.85, 2.55, 'Southwest Ossuary Wall', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+  }),
+  makeWallSegment('fk_w_wall_s', -46.0, 24.7, -8.4, 24.7, 1.85, 2.5, 'South Courtyard Parapet', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+  }),
+  makeWallSegment('fk_w_river_n_wing', -8.4, -24.7, -7.6, -18.2, 1.75, 2.65, 'North Bridge West Wing', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+  }),
+  makeWallSegment('fk_w_river_mid_top', -7.2, -9.0, -5.9, 0.0, 1.6, 1.9, 'West River Parapet North', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+  }),
+  makeWallSegment('fk_w_river_mid_bot', -5.9, 0.0, -7.2, 9.0, 1.6, 1.9, 'West River Parapet South', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+  }),
+  makeWallSegment('fk_w_river_s_wing', -7.6, 18.2, -8.4, 24.7, 1.75, 2.5, 'South Bridge West Wing', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+  }),
+
+  // East Island Wing Continuous Sanctuary Clifftop Masonry Perimeter (clean bridge openings & north extraction arch)
+  makeWallSegment('fk_e_wall_n_left', 6.6, -27.2, 22.1, -27.2, 1.85, 3.0, 'Crown Sanctum North Left', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+    wallFeature: 'sconces',
+  }),
   {
     id: 'fk_wall_n_arch_threshold',
     kind: 'wall',
     role: 'wall',
     shape: 'rect',
-    x: 0.0,
-    y: -24.2,
-    halfW: 5.0,
+    x: 27.3,
+    y: -27.2,
+    halfW: 5.4,
     halfH: 1.05,
-    heightUnits: 2.8,
+    heightUnits: 3.0,
     blocksMovement: true,
     blocksProjectiles: true,
     blocksAllProjectiles: true,
     label: 'Archway Threshold',
     visualHidden: true,
   },
-  makeWallSegment('fk_wall_n_right', 4.6, -24.2, 11.5, -24.2, 1.8, 2.8, 'Sanctum Parapet', {
+  makeWallSegment('fk_e_wall_n_right', 32.5, -27.2, 45.2, -27.2, 1.85, 3.0, 'Crown Sanctum North Right', {
+    spriteKey: 'fk_wall_masonry',
+    wallStyle: 'clifftop',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('fk_e_wall_ne', 45.2, -27.2, 49.0, -11.7, 1.85, 2.85, 'Northeast Belfry Wall', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_nw_diag', -22.8, -18.0, -11.5, -24.2, 1.75, 2.75, 'North Bastion Wall', {
+  makeWallSegment('fk_e_wall_e', 49.0, -11.7, 48.4, 9.8, 1.85, 2.75, 'East Belfry Outer Wall', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_nw_corner_45', -29.8, -11.0, -22.8, -18.0, 1.75, 2.7, 'Northwest Bastion Wall', {
+  makeWallSegment('fk_e_wall_se', 48.4, 9.8, 44.0, 24.0, 1.85, 2.6, 'Southeast Belfry Wall', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_ne_diag', 11.5, -24.2, 22.8, -18.0, 1.75, 2.75, 'North Bastion Wall', {
+  makeWallSegment('fk_e_wall_s', 6.6, 24.0, 44.0, 24.0, 1.85, 2.5, 'East Courtyard South Wall', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_ne_corner_45', 22.8, -18.0, 29.8, -11.0, 1.75, 2.7, 'Northeast Bastion Wall', {
+  makeWallSegment('fk_e_river_n_wing', 6.6, -27.2, 6.4, -18.2, 1.75, 2.75, 'North Bridge East Wing', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_w_upper', -41.2, -10.0, -29.8, -11.0, 1.75, 2.65, 'Ossuary Ruin Wall', {
+  makeWallSegment('fk_e_river_mid_top', 6.4, -9.0, 7.8, 0.0, 1.6, 1.9, 'East River Parapet North', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_e_upper_shelf', 29.8, -11.0, 41.2, -10.0, 1.75, 2.65, 'Belfry North Shelf', {
+  makeWallSegment('fk_e_river_mid_bot', 7.8, 0.0, 6.4, 9.0, 1.6, 1.9, 'East River Parapet South', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_w_outer', -45.8, 0.0, -41.2, -10.0, 1.8, 2.65, 'West Ossuary Wall', {
+  makeWallSegment('fk_e_river_s_wing', 6.4, 18.2, 6.6, 24.0, 1.75, 2.5, 'South Bridge East Wing', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
-  makeWallSegment('fk_wall_w_lower', -45.8, 0.0, -42.2, 13.0, 1.8, 2.55, 'West Ossuary Wall', {
+
+  // Interior East Crown Choke Bastion Flanks (frames West Crown Stairs & South Crown Stairs)
+  makeWallSegment('fk_crown_bastion_nw', 19.5, -26.2, 19.5, -18.0, 1.75, 2.7, 'Crown Choke North Pier', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
+    wallFeature: 'sconces',
   }),
-  makeWallSegment('fk_wall_sw_diag', -42.2, 13.0, -29.2, 22.2, 1.75, 2.4, 'South Cliff Parapet', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_s_left', -29.2, 22.2, -13.0, 24.2, 1.75, 2.35, 'South Cliff Parapet', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_s_step_l', -13.0, 24.2, -10.0, 29.2, 1.75, 2.35, 'South Gate Wing', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_s_center', -10.0, 29.2, 10.0, 29.2, 1.8, 2.35, 'South Gate Parapet', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_s_step_r', 10.0, 29.2, 13.0, 24.2, 1.75, 2.35, 'South Gate Wing', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_s_right', 13.0, 24.2, 29.2, 22.2, 1.75, 2.35, 'South Cliff Parapet', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_se_diag', 29.2, 22.2, 42.2, 13.0, 1.75, 2.4, 'East Cliff Parapet', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_e_lower', 42.2, 13.0, 45.8, 0.0, 1.8, 2.55, 'Belfry Cliff Wall', {
-    spriteKey: 'fk_wall_masonry',
-    wallStyle: 'clifftop',
-  }),
-  makeWallSegment('fk_wall_e_upper', 45.8, 0.0, 41.2, -10.0, 1.8, 2.65, 'Belfry Cliff Wall', {
+  makeWallSegment('fk_crown_bastion_sw', 19.5, -9.2, 19.5, -7.2, 1.75, 2.5, 'Crown Choke South Corner', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
 
   // Standalone Bridge Parapets (physics-only rails) & Corner Gargoyle Pillars
-  FEED_KING_WEST_BRIDGE.leftParapet,
-  FEED_KING_WEST_BRIDGE.rightParapet,
-  ...FEED_KING_WEST_BRIDGE.pillars,
-  FEED_KING_EAST_BRIDGE.leftParapet,
-  FEED_KING_EAST_BRIDGE.rightParapet,
-  ...FEED_KING_EAST_BRIDGE.pillars,
+  FEED_KING_NORTH_BRIDGE.leftParapet,
+  FEED_KING_NORTH_BRIDGE.rightParapet,
+  ...FEED_KING_NORTH_BRIDGE.pillars,
+  FEED_KING_SOUTH_BRIDGE.leftParapet,
+  FEED_KING_SOUTH_BRIDGE.rightParapet,
+  ...FEED_KING_SOUTH_BRIDGE.pillars,
 
-  // Standalone West Ossuary Stone Well (Dead Zone)
+  // West Wing Landmarks (Carved Ossuary Stone Well atop Tier+1 Dais, Forge Hearth Pillar & NW Ruin Column)
   {
     id: 'fk_ossuary_well',
     kind: 'well',
     role: 'well',
     shape: 'circle',
-    x: -36.5,
-    y: 2.0,
-    halfW: 2.8,
-    halfH: 2.5,
-    radius: 2.75,
-    heightUnits: 1.55,
+    x: -28.0,
+    y: 0.6,
+    halfW: 2.85,
+    halfH: 2.85,
+    radius: 2.85,
+    heightUnits: 1.65,
     blocksMovement: true,
     blocksProjectiles: true,
     blocksAllProjectiles: false,
     label: 'Ossuary Stone Well',
     spriteKey: 'fk_stone_well',
   },
-
-  // Standalone Ruined Belfry Columns in East Alcove (wide walk-through openings)
   {
-    id: 'fk_belfry_pillar_north',
+    id: 'fk_forge_pillar_sw',
     kind: 'wall',
     role: 'ruin_pillar',
     shape: 'circle',
-    x: 36.0,
-    y: -4.2,
-    halfW: 1.35,
-    halfH: 1.35,
-    radius: 1.35,
+    x: -40.3,
+    y: 16.2,
+    halfW: 1.75,
+    halfH: 1.75,
+    radius: 1.75,
+    heightUnits: 2.6,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: true,
+    label: 'Forge Hearth Monolith',
+    spriteKey: 'fk_ruin_pillar',
+  },
+  {
+    id: 'fk_ruin_pillar_nw',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: -38.5,
+    y: -16.5,
+    halfW: 1.45,
+    halfH: 1.45,
+    radius: 1.45,
+    heightUnits: 2.9,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: true,
+    label: 'Northwest Ossuary Pillar',
+    spriteKey: 'fk_ruin_pillar',
+  },
+
+  // East Wing Landmarks (Belfry Columns + Northern Crown Flanking Pillars)
+  {
+    id: 'fk_belfry_pillar_east',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: 40.2,
+    y: 1.5,
+    halfW: 1.5,
+    halfH: 1.5,
+    radius: 1.5,
     heightUnits: 3.1,
     blocksMovement: true,
     blocksProjectiles: true,
@@ -744,16 +1042,50 @@ const FEED_KING_OBSTACLES: LevelObstacleSpec[] = [
     kind: 'wall',
     role: 'ruin_pillar',
     shape: 'circle',
-    x: 36.5,
-    y: 12.2,
-    halfW: 1.35,
-    halfH: 1.35,
-    radius: 1.35,
-    heightUnits: 2.9,
+    x: 33.5,
+    y: 15.0,
+    halfW: 1.5,
+    halfH: 1.5,
+    radius: 1.5,
+    heightUnits: 2.95,
     blocksMovement: true,
     blocksProjectiles: true,
     blocksAllProjectiles: true,
     label: 'Ruined Belfry Column',
+    spriteKey: 'fk_ruin_pillar',
+  },
+  {
+    id: 'fk_crown_pillar_w',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: 21.8,
+    y: -21.2,
+    halfW: 1.35,
+    halfH: 1.35,
+    radius: 1.35,
+    heightUnits: 2.85,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: true,
+    label: 'Crown West Sentinel',
+    spriteKey: 'fk_ruin_pillar',
+  },
+  {
+    id: 'fk_crown_pillar_e',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: 35.0,
+    y: -21.2,
+    halfW: 1.35,
+    halfH: 1.35,
+    radius: 1.35,
+    heightUnits: 2.85,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: true,
+    label: 'Crown East Sentinel',
     spriteKey: 'fk_ruin_pillar',
   },
 ];
@@ -1672,121 +2004,160 @@ export const HANDCRAFTED_LEVELS: Record<string, HandcraftedLevelLayout> = {
   // =========================================================================
   track_01_feed_king: {
     trackId: 'track_01_feed_king',
-    arenaName: 'Sunken Ossuary & Black-Water Causeway',
+    arenaName: 'Sunken Ossuary & Twin-Wing Causeway',
     renderMode: 'painted_clifftop',
     biomeTheme: 'feed_king',
-    maxRadius: 48,
-    spawnPoint: { x: 0.0, y: 19.5 },
-    landscapeWorldW: ARENA_WORLD_W,
-    landscapeWorldH: ARENA_WORLD_H,
+    maxRadius: 56,
+    spawnPoint: { x: -21.5, y: 13.6 },
+    landscapeWorldW: FEED_KING_WORLD_W,
+    landscapeWorldH: FEED_KING_WORLD_H,
     boundaryPolygon: FEED_KING_BOUNDARY,
+    islandPolygons: [FEED_KING_WEST_ISLAND, FEED_KING_EAST_ISLAND],
     rooms: [
       {
-        id: 'south_courtyard',
-        name: 'South Ossuary Courtyard',
-        cx: 0.0,
-        cy: 17.5,
-        safeRadius: 9.0,
-        neighbors: ['west_bridge_south', 'east_bridge_south', 'west_ossuary_south', 'east_belfry_south'],
-      },
-      {
-        id: 'west_ossuary_south',
-        name: 'West Ossuary Lobe',
-        cx: -29.0,
-        cy: 11.5,
+        id: 'west_south_drop',
+        name: 'West Drop-In Bridgehead',
+        cx: -21.5,
+        cy: 13.6,
         safeRadius: 7.0,
-        neighbors: ['south_courtyard', 'west_bridge_south', 'west_well_north'],
+        neighbors: ['south_bridge', 'west_dais_south_foot', 'west_forge_corner'],
       },
       {
-        id: 'west_well_north',
-        name: 'Ossuary Well Court',
-        cx: -35.5,
-        cy: -6.0,
+        id: 'west_forge_corner',
+        name: 'West Forge Courtyard',
+        cx: -38.0,
+        cy: 13.5,
+        safeRadius: 6.5,
+        neighbors: ['west_south_drop', 'west_dais_south_foot', 'west_outer_flank'],
+      },
+      {
+        id: 'west_outer_flank',
+        name: 'West Ossuary Cliff Flank',
+        cx: -42.0,
+        cy: -1.5,
+        safeRadius: 6.0,
+        neighbors: ['west_forge_corner', 'west_north_court'],
+      },
+      {
+        id: 'west_north_court',
+        name: 'West North Courtyard',
+        cx: -25.0,
+        cy: -16.0,
+        safeRadius: 6.5,
+        neighbors: ['west_outer_flank', 'west_dais_north_foot', 'north_bridge'],
+      },
+      {
+        id: 'west_dais_south_foot',
+        name: 'Ossuary Terrace South Steps',
+        cx: -28.0,
+        cy: 12.2,
+        safeRadius: 4.0,
+        neighbors: ['west_south_drop', 'west_forge_corner', 'west_ossuary_dais'],
+      },
+      {
+        id: 'west_dais_north_foot',
+        name: 'Ossuary Terrace North Steps',
+        cx: -28.0,
+        cy: -11.0,
+        safeRadius: 4.0,
+        neighbors: ['west_north_court', 'north_bridge', 'west_ossuary_dais'],
+      },
+      {
+        id: 'west_ossuary_dais',
+        name: 'Stepped West Ossuary Terrace (+1)',
+        cx: -28.0,
+        cy: 0.6,
+        safeRadius: 6.5,
+        neighbors: ['west_dais_south_foot', 'west_dais_north_foot'],
+      },
+      {
+        id: 'north_bridge',
+        name: 'North Stone Arch Bridge',
+        cx: 0.0,
+        cy: -13.6,
+        safeRadius: 4.2,
+        neighbors: ['west_north_court', 'east_north_landing'],
+      },
+      {
+        id: 'south_bridge',
+        name: 'South Stone Arch Bridge',
+        cx: 0.0,
+        cy: 13.6,
+        safeRadius: 4.2,
+        neighbors: ['west_south_drop', 'east_south_landing'],
+      },
+      {
+        id: 'east_north_landing',
+        name: 'East North Bridgehead',
+        cx: 12.5,
+        cy: -13.6,
         safeRadius: 5.5,
-        neighbors: ['west_ossuary_south', 'west_bridge_south'],
+        neighbors: ['north_bridge', 'east_shrine_yard', 'east_crown_terrace'],
       },
       {
-        id: 'west_bridge_south',
-        name: 'West Bridge South Approach',
-        cx: -18.5,
-        cy: 10.5,
-        safeRadius: 4.5,
-        neighbors: ['south_courtyard', 'west_ossuary_south', 'west_well_north', 'west_bridge_north'],
+        id: 'east_south_landing',
+        name: 'East South Bridgehead',
+        cx: 16.5,
+        cy: 13.6,
+        safeRadius: 6.5,
+        neighbors: ['south_bridge', 'east_shrine_yard', 'east_belfry_south'],
       },
       {
-        id: 'west_bridge_north',
-        name: 'West Bridge North Landing',
-        cx: -18.5,
-        cy: -8.5,
-        safeRadius: 4.5,
-        neighbors: ['west_bridge_south', 'north_sanctum'],
-      },
-      {
-        id: 'east_bridge_south',
-        name: 'East Bridge South Approach',
-        cx: 19.5,
-        cy: 10.5,
-        safeRadius: 4.5,
-        neighbors: ['south_courtyard', 'east_belfry_south', 'east_bridge_north'],
-      },
-      {
-        id: 'east_bridge_north',
-        name: 'East Bridge North Landing',
-        cx: 19.5,
-        cy: -8.5,
-        safeRadius: 4.5,
-        neighbors: ['east_bridge_south', 'north_sanctum'],
+        id: 'east_shrine_yard',
+        name: 'East Risk Shrine Yard',
+        cx: 28.0,
+        cy: 0.5,
+        safeRadius: 7.5,
+        neighbors: ['east_north_landing', 'east_south_landing', 'east_belfry_south', 'east_crown_terrace'],
       },
       {
         id: 'east_belfry_south',
-        name: 'East Belfry Approach',
-        cx: 31.5,
-        cy: 11.0,
-        safeRadius: 6.5,
-        neighbors: ['south_courtyard', 'east_bridge_south', 'east_belfry_inner'],
+        name: 'East Belfry Courtyard',
+        cx: 38.0,
+        cy: 12.0,
+        safeRadius: 6.0,
+        neighbors: ['east_south_landing', 'east_shrine_yard'],
       },
       {
-        id: 'east_belfry_inner',
-        name: 'East Belfry Alcove',
-        cx: 37.5,
-        cy: 2.0,
-        safeRadius: 5.5,
-        neighbors: ['east_belfry_south'],
-      },
-      {
-        id: 'north_sanctum',
-        name: 'Northern Archway Sanctum',
-        cx: 0.0,
-        cy: -14.5,
-        safeRadius: 8.5,
-        neighbors: ['west_bridge_north', 'east_bridge_north'],
+        id: 'east_crown_terrace',
+        name: 'East Crown Sanctum Terrace (+1)',
+        cx: 29.0,
+        cy: -17.5,
+        safeRadius: 7.5,
+        neighbors: ['east_north_landing', 'east_shrine_yard'],
       },
     ],
     obstacles: FEED_KING_OBSTACLES,
     riverZones: [FEED_KING_RIVER],
     bridgeSpans: FEED_KING_BRIDGES,
-    chunks: buildArenaChunks(FEED_KING_OBSTACLES, [FEED_KING_RIVER], FEED_KING_BRIDGES),
+    elevationZones: FEED_KING_ELEVATION_ZONES,
+    stairRamps: FEED_KING_STAIR_RAMPS,
+    chokeGates: FEED_KING_CHOKE_GATES,
+    chunks: buildArenaChunks(
+      FEED_KING_OBSTACLES,
+      [FEED_KING_RIVER],
+      FEED_KING_BRIDGES,
+      FEED_KING_WORLD_W,
+      FEED_KING_WORLD_H,
+    ),
     extractionArch: {
       kind: 'stone_arch',
-      anchorX: 0.0,
-      anchorY: -23.5,
-      apertureW: 9.2,
-      apertureH: 10.5,
-      triggerX: 0.0,
-      triggerY: -19.2,
+      anchorX: 27.3,
+      anchorY: -26.2,
+      apertureW: 9.8,
+      apertureH: 11.0,
+      triggerX: 27.3,
+      triggerY: -20.2,
       label: 'Archway Extraction',
     },
     shrinePads: [
-      { x: -34.5, y: 11.5 },
-      { x: 35.5, y: 7.5 },
-      { x: 0.0, y: -13.5 },
+      { x: 31.8, y: 1.2 },
+      { x: -39.5, y: 15.8 },
     ],
     chestAlcoves: [
-      { x: 0.0, y: 23.0, isBossChest: true },
-      { x: -40.5, y: -2.5 },
-      { x: 40.0, y: -1.5 },
-      { x: -11.5, y: -16.5 },
-      { x: 11.5, y: -16.5 },
+      { x: -39.0, y: -15.5 },
+      { x: 38.5, y: 14.5 },
+      { x: 39.5, y: -17.0, isBossChest: true },
     ],
     abyssInnerColor: '#1E253A',
     abyssOuterColor: '#0D111C',
@@ -2484,6 +2855,142 @@ export function resolvePolygonBoundaryCollision(
   return { x: cx, y: cy, collided };
 }
 
+export function getWalkableRegions(layout: HandcraftedLevelLayout): LevelPoint[][] {
+  if (layout.islandPolygons && layout.islandPolygons.length > 0) {
+    return [...layout.islandPolygons, ...layout.bridgeSpans.map((b) => b.deckPolygon)];
+  }
+  return [layout.boundaryPolygon];
+}
+
+export function isPointInsideWalkableRegion(
+  x: number,
+  y: number,
+  layout: HandcraftedLevelLayout,
+  bridgePad = 0.2,
+): boolean {
+  if (layout.islandPolygons && layout.islandPolygons.length > 0) {
+    if (isOnBridgeDeck(x, y, layout.bridgeSpans, bridgePad)) return true;
+    return layout.islandPolygons.some((poly) => isPointInsidePolygon(x, y, poly));
+  }
+  return isPointInsidePolygon(x, y, layout.boundaryPolygon);
+}
+
+/**
+ * Resolves containment across single or multi-island + bridge deck unions with internal seam tolerance.
+ */
+export function resolveLayoutBoundaryCollision(
+  x: number,
+  y: number,
+  margin: number,
+  layout: HandcraftedLevelLayout,
+  northWallExtra = 0.0,
+): { x: number; y: number; collided: boolean } {
+  const islands = layout.islandPolygons;
+  if (!islands || islands.length === 0) {
+    return resolvePolygonBoundaryCollision(x, y, margin, layout.boundaryPolygon, northWallExtra);
+  }
+
+  const regions = [...islands, ...layout.bridgeSpans.map((b) => b.deckPolygon)];
+  let cx = x;
+  let cy = y;
+  let collided = false;
+
+  const isInOtherRegion = (tx: number, ty: number, skipIdx: number): boolean => {
+    for (let r = 0; r < regions.length; r += 1) {
+      if (r === skipIdx) continue;
+      if (isPointInsidePolygon(tx, ty, regions[r])) return true;
+    }
+    return false;
+  };
+
+  const snapInsideNearestRegion = () => {
+    let bestDistSq = Infinity;
+    let bestPt = { x: cx, y: cy };
+    let bestNx = 0;
+    let bestNy = 0;
+    for (let r = 0; r < regions.length; r += 1) {
+      const poly = regions[r];
+      for (let i = 0; i < poly.length; i += 1) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const cp = closestPointOnSegment(cx, cy, a.x, a.y, b.x, b.y);
+        if (cp.distSq < bestDistSq) {
+          bestDistSq = cp.distSq;
+          bestPt = { x: cp.x, y: cp.y };
+          const ex = b.x - a.x;
+          const ey = b.y - a.y;
+          const elen = Math.hypot(ex, ey) || 1;
+          let nx = -ey / elen;
+          let ny = ex / elen;
+          if (!isPointInsidePolygon(cp.x + nx * 0.25, cp.y + ny * 0.25, poly)) {
+            nx = -nx;
+            ny = -ny;
+          }
+          bestNx = nx;
+          bestNy = ny;
+        }
+      }
+    }
+    cx = bestPt.x + bestNx * (margin + 0.05);
+    cy = bestPt.y + bestNy * (margin + 0.05);
+    collided = true;
+  };
+
+  if (!regions.some((poly) => isPointInsidePolygon(cx, cy, poly))) {
+    snapInsideNearestRegion();
+  }
+
+  for (let pass = 0; pass < 3; pass += 1) {
+    let pushed = false;
+    for (let r = 0; r < regions.length; r += 1) {
+      const poly = regions[r];
+      const insideThis = isPointInsidePolygon(cx, cy, poly);
+      if (!insideThis) continue;
+      const isBridgePoly = r >= islands.length;
+
+      for (let i = 0; i < poly.length; i += 1) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const cp = closestPointOnSegment(cx, cy, a.x, a.y, b.x, b.y);
+        const ex = b.x - a.x;
+        const ey = b.y - a.y;
+        const elen = Math.hypot(ex, ey) || 1;
+        const isNorthWall = !isBridgePoly && Math.abs(ex) > Math.abs(ey) * 1.1 && cp.y < cy;
+        const effMargin = isNorthWall ? margin + northWallExtra : margin;
+        if (cp.distSq >= effMargin * effMargin) continue;
+
+        let inNx = -ey / elen;
+        let inNy = ex / elen;
+        if (!isPointInsidePolygon(cp.x + inNx * 0.25, cp.y + inNy * 0.25, poly)) {
+          inNx = -inNx;
+          inNy = -inNy;
+        }
+
+        // Skip internal seam edges leading directly onto a bridge deck or island wing
+        if (isInOtherRegion(cp.x - inNx * (effMargin + 0.45), cp.y - inNy * (effMargin + 0.45), r)) {
+          continue;
+        }
+
+        const d = Math.sqrt(cp.distSq);
+        const push = effMargin - d;
+        const nx = d > 1e-4 ? (cx - cp.x) / d : inNx;
+        const ny = d > 1e-4 ? (cy - cp.y) / d : inNy;
+        cx += nx * push;
+        cy += ny * push;
+        collided = true;
+        pushed = true;
+      }
+    }
+    if (!pushed) break;
+  }
+
+  if (!regions.some((poly) => isPointInsidePolygon(cx, cy, poly))) {
+    snapInsideNearestRegion();
+  }
+
+  return { x: cx, y: cy, collided };
+}
+
 /**
  * Push a circle out of an exterior solid polygon (e.g. desk, MRI crater, river polygon).
  */
@@ -2746,6 +3253,205 @@ export function resolveObstacleCollision(
 }
 
 /**
+ * Evaluates exact stair/ramp match if (wx, wy) is inside any ramp corridor.
+ */
+export function getStairRampAtWorld(
+  wx: number,
+  wy: number,
+  layout?: HandcraftedLevelLayout | null,
+): { ramp: StairRampSpec; t: number; elevation: number; perpDist: number } | null {
+  const ramps = layout?.stairRamps;
+  if (!ramps || ramps.length === 0) return null;
+
+  for (const r of ramps) {
+    const dx = r.x2 - r.x1;
+    const dy = r.y2 - r.y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) continue;
+    const tRaw = ((wx - r.x1) * dx + (wy - r.y1) * dy) / lenSq;
+    if (tRaw < -0.06 || tRaw > 1.06) continue;
+    const projX = r.x1 + dx * tRaw;
+    const projY = r.y1 + dy * tRaw;
+    const perpDist = Math.hypot(wx - projX, wy - projY);
+    if (perpDist <= r.halfWidth + 0.1) {
+      const t = Math.max(0, Math.min(1, tRaw));
+      const elevation = r.fromElevation + (r.toElevation - r.fromElevation) * t;
+      return { ramp: r, t, elevation, perpDist };
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns the ground Y-up world elevation at (wx, wy), interpolating smoothly across stairs/ramps.
+ */
+export function getElevationAtWorld(
+  wx: number,
+  wy: number,
+  layout?: HandcraftedLevelLayout | null,
+): number {
+  const rampHit = getStairRampAtWorld(wx, wy, layout);
+  if (rampHit) return rampHit.elevation;
+
+  const zones = layout?.elevationZones;
+  if (!zones || zones.length === 0) return 0;
+
+  let highest = 0;
+  for (const z of zones) {
+    if (isPointInsidePolygon(wx, wy, z.polygon) && z.elevation > highest) {
+      highest = z.elevation;
+    }
+  }
+  return highest;
+}
+
+function isPointInsideConnectingRamp(
+  px: number,
+  py: number,
+  zoneElev: number,
+  layout: HandcraftedLevelLayout,
+  pad = 0.2,
+): boolean {
+  const ramps = layout.stairRamps;
+  if (!ramps || ramps.length === 0) return false;
+  for (const r of ramps) {
+    const touchesZone =
+      Math.abs(r.toElevation - zoneElev) < 0.25 || Math.abs(r.fromElevation - zoneElev) < 0.25;
+    if (!touchesZone) continue;
+    const dx = r.x2 - r.x1;
+    const dy = r.y2 - r.y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) continue;
+    const t = ((px - r.x1) * dx + (py - r.y1) * dy) / lenSq;
+    if (t < -0.18 || t > 1.18) continue;
+    const projX = r.x1 + dx * t;
+    const projY = r.y1 + dy * t;
+    const perpDist = Math.hypot(px - projX, py - projY);
+    if (perpDist <= Math.max(0.4, r.halfWidth - pad)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveElevationDropoffCollision(
+  x: number,
+  y: number,
+  entityRadius: number,
+  layout: HandcraftedLevelLayout,
+  prevX?: number,
+  prevY?: number,
+): { x: number; y: number; collided: boolean } {
+  const zones = layout.elevationZones;
+  if (!zones || zones.length === 0) return { x, y, collided: false };
+
+  let cx = x;
+  let cy = y;
+  let collided = false;
+
+  for (const zone of zones) {
+    const poly = zone.polygon;
+    const n = poly.length;
+    if (n < 3) continue;
+
+    const isInteriorDropEdge = (a: LevelPoint, b: LevelPoint): boolean => {
+      const mx = (a.x + b.x) * 0.5;
+      const my = (a.y + b.y) * 0.5;
+      const ex = b.x - a.x;
+      const ey = b.y - a.y;
+      const elen = Math.hypot(ex, ey) || 1;
+      let outNx = -ey / elen;
+      let outNy = ex / elen;
+      if (isPointInsidePolygon(mx + outNx * 0.25, my + outNy * 0.25, poly)) {
+        outNx = -outNx;
+        outNy = -outNy;
+      }
+      return isPointInsideWalkableRegion(mx + outNx * 1.6, my + outNy * 1.6, layout, 0.25);
+    };
+
+    const curInside = isPointInsidePolygon(cx, cy, poly);
+    const prevInside =
+      typeof prevX === 'number' && typeof prevY === 'number'
+        ? isPointInsidePolygon(prevX, prevY, poly)
+        : curInside;
+
+    // Crossed sheer cliff edge in one step without using a stair ramp -> snap back to previous tier side
+    if (
+      typeof prevX === 'number' &&
+      typeof prevY === 'number' &&
+      prevInside !== curInside &&
+      !isPointInsideConnectingRamp((prevX + cx) * 0.5, (prevY + cy) * 0.5, zone.elevation, layout, 0.05) &&
+      !isPointInsideConnectingRamp(cx, cy, zone.elevation, layout, 0.05)
+    ) {
+      let bestDistSq = Infinity;
+      let bestPt = { x: cx, y: cy };
+      let bestNx = 0;
+      let bestNy = 1;
+      let foundDropEdge = false;
+      for (let i = 0; i < n; i += 1) {
+        const a = poly[i];
+        const b = poly[(i + 1) % n];
+        if (!isInteriorDropEdge(a, b)) continue;
+        const cp = closestPointOnSegment(cx, cy, a.x, a.y, b.x, b.y);
+        if (cp.distSq < bestDistSq) {
+          foundDropEdge = true;
+          bestDistSq = cp.distSq;
+          bestPt = { x: cp.x, y: cp.y };
+          const ex = b.x - a.x;
+          const ey = b.y - a.y;
+          const elen = Math.hypot(ex, ey) || 1;
+          let nx = -ey / elen;
+          let ny = ex / elen;
+          const inwardCheck = isPointInsidePolygon(cp.x + nx * 0.25, cp.y + ny * 0.25, poly);
+          if (prevInside !== inwardCheck) {
+            nx = -nx;
+            ny = -ny;
+          }
+          bestNx = nx;
+          bestNy = ny;
+        }
+      }
+      if (foundDropEdge) {
+        cx = bestPt.x + bestNx * (entityRadius + 0.08);
+        cy = bestPt.y + bestNy * (entityRadius + 0.08);
+        collided = true;
+      }
+    }
+
+    const insideNow = isPointInsidePolygon(cx, cy, poly);
+    for (let i = 0; i < n; i += 1) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      if (!isInteriorDropEdge(a, b)) continue;
+      const cp = closestPointOnSegment(cx, cy, a.x, a.y, b.x, b.y);
+      if (cp.distSq >= entityRadius * entityRadius) continue;
+
+      if (isPointInsideConnectingRamp(cp.x, cp.y, zone.elevation, layout, 0.18)) {
+        continue;
+      }
+
+      const d = Math.sqrt(cp.distSq);
+      const ex = b.x - a.x;
+      const ey = b.y - a.y;
+      const elen = Math.hypot(ex, ey) || 1;
+      let nx = -ey / elen;
+      let ny = ex / elen;
+      const testInside = isPointInsidePolygon(cp.x + nx * 0.25, cp.y + ny * 0.25, poly);
+      if (insideNow !== testInside) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const push = entityRadius - d;
+      cx += nx * push;
+      cy += ny * push;
+      collided = true;
+    }
+  }
+
+  return { x: cx, y: cy, collided };
+}
+
+/**
  * Full level collision solver using the 6 x 6 chunk broadphase + iterative boundary relaxation.
  */
 export function resolveAllLevelGeometry(
@@ -2754,7 +3460,7 @@ export function resolveAllLevelGeometry(
   entityRadius: number,
   wallMargin: number,
   layout: HandcraftedLevelLayout,
-  options?: { forProjectile?: boolean; playerProjectile?: boolean },
+  options?: { forProjectile?: boolean; playerProjectile?: boolean; prevX?: number; prevY?: number },
 ): { x: number; y: number; collided: boolean } {
   const northExtra =
     layout.renderMode === 'painted_clifftop'
@@ -2763,16 +3469,16 @@ export function resolveAllLevelGeometry(
           layout.renderMode === 'painted_steel_and_flesh'
         ? 0.65
         : 0.45;
-  let pos = resolvePolygonBoundaryCollision(
+  let pos = resolveLayoutBoundaryCollision(
     x,
     y,
     wallMargin,
-    layout.boundaryPolygon,
+    layout,
     northExtra,
   );
   let anyCollided = pos.collided;
 
-  // Test all standalone level obstacles directly so chunk-seam boundaries (e.g. y = -24 north wall) never miss a wall
+  // Test all standalone level obstacles directly so chunk-seam boundaries never miss a wall
   const candidateObs = layout.obstacles;
 
   for (let iter = 0; iter < 3; iter += 1) {
@@ -2782,13 +3488,25 @@ export function resolveAllLevelGeometry(
       forProjectile: options?.forProjectile,
       playerProjectile: options?.playerProjectile,
     });
-    if (obRes.collided) {
+    const cliffRes =
+      !options?.forProjectile && layout.elevationZones && layout.elevationZones.length > 0
+        ? resolveElevationDropoffCollision(
+            obRes.x,
+            obRes.y,
+            entityRadius,
+            layout,
+            options?.prevX,
+            options?.prevY,
+          )
+        : { x: obRes.x, y: obRes.y, collided: false };
+
+    if (obRes.collided || cliffRes.collided) {
       anyCollided = true;
-      pos = resolvePolygonBoundaryCollision(
-        obRes.x,
-        obRes.y,
+      pos = resolveLayoutBoundaryCollision(
+        cliffRes.x,
+        cliffRes.y,
         wallMargin,
-        layout.boundaryPolygon,
+        layout,
         northExtra,
       );
     } else {
@@ -2908,7 +3626,15 @@ export function doesSegmentCrossAnyBarrier(
   by: number,
   layout: HandcraftedLevelLayout,
 ): boolean {
-  if (doesSegmentCrossPolygonEdge(ax, ay, bx, by, layout.boundaryPolygon)) {
+  if (layout.islandPolygons && layout.islandPolygons.length > 0) {
+    for (const stepFrac of [0.25, 0.5, 0.75]) {
+      const sx = ax + (bx - ax) * stepFrac;
+      const sy = ay + (by - ay) * stepFrac;
+      if (!isPointInsideWalkableRegion(sx, sy, layout, 0.25)) {
+        return true;
+      }
+    }
+  } else if (doesSegmentCrossPolygonEdge(ax, ay, bx, by, layout.boundaryPolygon)) {
     return true;
   }
 
@@ -2938,6 +3664,18 @@ export function doesSegmentCrossAnyBarrier(
         !isOnBridgeDeck(midX, midY, layout.bridgeSpans, 0.25)
       ) {
         return true;
+      }
+    }
+  }
+
+  if (layout.elevationZones && layout.elevationZones.length > 0) {
+    for (const z of layout.elevationZones) {
+      if (doesSegmentCrossPolygonEdge(ax, ay, bx, by, z.polygon)) {
+        const midX = (ax + bx) * 0.5;
+        const midY = (ay + by) * 0.5;
+        if (!isPointInsideConnectingRamp(midX, midY, z.elevation, layout, 0.15)) {
+          return true;
+        }
       }
     }
   }
@@ -3062,6 +3800,101 @@ export function pickJaggedEdgeIncursionPoint(
     chosen.y + chosen.ny * 1.8,
     1.35,
     poly,
+  );
+  return {
+    edgeX: chosen.x,
+    edgeY: chosen.y,
+    spawnX: pulled.x,
+    spawnY: pulled.y,
+    inwardAngle,
+  };
+}
+
+export function pickJaggedEdgeIncursionPointForLayout(
+  layout: HandcraftedLevelLayout,
+  heroX: number,
+  heroY: number,
+): { edgeX: number; edgeY: number; spawnX: number; spawnY: number; inwardAngle: number } {
+  const islands =
+    layout.islandPolygons && layout.islandPolygons.length > 0
+      ? layout.islandPolygons
+      : [layout.boundaryPolygon];
+
+  interface EdgeSample {
+    x: number;
+    y: number;
+    nx: number;
+    ny: number;
+    d: number;
+  }
+
+  const allSamples: EdgeSample[] = [];
+  const idealCandidates: EdgeSample[] = [];
+
+  for (const poly of islands) {
+    const n = poly.length;
+    if (n < 3) continue;
+    for (let i = 0; i < n; i += 1) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      const ex = b.x - a.x;
+      const ey = b.y - a.y;
+      const edgeLen = Math.hypot(ex, ey);
+      if (edgeLen < 1e-3) continue;
+
+      let nx = -ey / edgeLen;
+      let ny = ex / edgeLen;
+      const midX = (a.x + b.x) * 0.5;
+      const midY = (a.y + b.y) * 0.5;
+      if (!isPointInsidePolygon(midX + nx * 0.35, midY + ny * 0.35, poly)) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      // Skip internal river shoreline faces and bridge deck openings
+      const onRiverFace = layout.riverZones.some((rv) =>
+        isPointInsidePolygon(midX - nx * 1.5, midY - ny * 1.5, rv.polygon),
+      );
+      if (onRiverFace || isOnBridgeDeck(midX, midY, layout.bridgeSpans, 2.2)) {
+        continue;
+      }
+
+      const steps = Math.max(1, Math.ceil(edgeLen / 5.0));
+      for (let s = 0; s < steps; s += 1) {
+        const t = (s + 0.15 + Math.random() * 0.7) / steps;
+        const sx = a.x + ex * t;
+        const sy = a.y + ey * t;
+        if (isOnBridgeDeck(sx, sy, layout.bridgeSpans, 2.0)) continue;
+        const d = Math.hypot(sx - heroX, sy - heroY);
+        const sample: EdgeSample = { x: sx, y: sy, nx, ny, d };
+        allSamples.push(sample);
+        if (d >= 9.0 && d <= 22.0) {
+          idealCandidates.push(sample);
+        }
+      }
+    }
+  }
+
+  if (allSamples.length === 0) {
+    return pickJaggedEdgeIncursionPoint(layout.boundaryPolygon, heroX, heroY);
+  }
+
+  const chosen =
+    idealCandidates.length > 0
+      ? idealCandidates[Math.floor(Math.random() * idealCandidates.length)]
+      : allSamples.reduce((best, cur) => {
+          const dBest = Math.abs(best.d - 14.5);
+          const dCur = Math.abs(cur.d - 14.5);
+          return dCur < dBest ? cur : best;
+        }, allSamples[0]);
+
+  const inwardAngle = Math.atan2(heroY - chosen.y, heroX - chosen.x);
+  const pulled = resolveAllLevelGeometry(
+    chosen.x + chosen.nx * 2.1,
+    chosen.y + chosen.ny * 2.1,
+    0.85,
+    1.35,
+    layout,
   );
   return {
     edgeX: chosen.x,
