@@ -64,16 +64,19 @@ import {
   resolvePolygonBoundaryCollision,
 } from '../data/levelLayouts';
 import { AudioConductor } from './AudioConductor';
-import type { ThreeWorldRenderer } from './ThreeWorldRenderer';
+import { ThreeWorldRenderer } from './ThreeWorldRenderer';
 import { computeBuildTotals } from './BuildTotalsCalculator';
 import {
   getGothicUnitSprite,
   GothicUnitKey,
   preloadTrackUnitSprites,
 } from './GothicUnitSprites';
+import { getBiomeRenderPack } from '../data/biomePacks';
 import {
   disposePaintedArenaAssets,
   drawArchitecturalExtractionPortal,
+  drawBiomeInkVignette,
+  drawBiomeReadabilityAndWeather,
   drawDecorativeDepthProp,
   drawPaintedArenaBackdrop,
   drawPaintedArenaDynamicOverlay,
@@ -185,7 +188,16 @@ interface EnemyEntity {
   bossPatternIdx: number;
   bossSummonCd: number;
   bossActiveTimer: number;
-  bossActiveKind: 'broadcast_beam' | 'cross_laser' | 'heartbreak_pulse' | null;
+  bossActiveKind:
+    | 'broadcast_beam'
+    | 'cross_laser'
+    | 'heartbreak_pulse'
+    | 'marionette_lasers'
+    | 'rosie_shockwave'
+    | 'frequency_spiral'
+    | 'dragon_breath'
+    | 'dragon_core_shockwave'
+    | null;
   bossTelegraphKind:
     | 'dash_lunge'
     | 'twin_claw'
@@ -199,6 +211,18 @@ interface EnemyEntity {
     | 'ekg_crosswave'
     | 'heartbreak_rings'
     | 'radial_shards'
+    | 'pendulum_sweep'
+    | 'marionette_lasers'
+    | 'needle_volley'
+    | 'rosie_shockwave'
+    | 'toybox_ambush'
+    | 'seismic_leap'
+    | 'silverback_slam'
+    | 'psychonaut_teleport'
+    | 'frequency_spiral'
+    | 'gravity_well_drop'
+    | 'dragon_breath'
+    | 'dragon_core_shockwave'
     | null;
   bossBeamAngle: number;
   bossBeamSweepDir: number;
@@ -549,6 +573,15 @@ export class GameSimulation {
   private spellbladeCharged = false;
   private reflexSurgeTimer = 0;
   private reflexSurgeCd = 0;
+  private dynamicGravityWells: Array<{
+    x: number;
+    y: number;
+    radius: number;
+    pullStrength: number;
+    life: number;
+    maxLife: number;
+  }> = [];
+  private conduitPlayerZapCd = 0;
   private halfwayPortal = {
     active: false,
     x: 0,
@@ -874,6 +907,8 @@ export class GameSimulation {
     this.projectiles = [];
     this.zones = [];
     this.vfx = [];
+    this.dynamicGravityWells = [];
+    this.conduitPlayerZapCd = 0;
     this.floatingTexts = [];
     this.heroFacingRight = true;
     this.pickups = [];
@@ -2491,6 +2526,37 @@ export class GameSimulation {
     this.hp = Math.min(this.maxHp, this.hp + hpReg * dt);
     this.mp = Math.max(0, Math.min(this.maxMp, this.mp + (mpReg - phantomOrbitDrain) * dt));
 
+    // Tick Tape 04 dynamic gravity wells & player conduit shock cooldown
+    if (this.conduitPlayerZapCd > 0) this.conduitPlayerZapCd = Math.max(0, this.conduitPlayerZapCd - dt);
+    for (let gi = this.dynamicGravityWells.length - 1; gi >= 0; gi -= 1) {
+      this.dynamicGravityWells[gi].life -= dt;
+      if (this.dynamicGravityWells[gi].life <= 0) {
+        this.dynamicGravityWells.splice(gi, 1);
+      }
+    }
+
+    // Check Psychonaut Gravity Wells (static layout + Da Brig dynamic drops) on player movement
+    let inGravityWell = false;
+    let gravPullX = 0;
+    let gravPullY = 0;
+    const allGravityWells: Array<{ x: number; y: number; radius: number; pullStrength: number }> = [
+      ...(this.currentLayout.gravityWells ?? []),
+      ...this.dynamicGravityWells,
+    ];
+    for (const gw of allGravityWells) {
+      const gdx = gw.x - this.px;
+      const gdy = gw.y - this.py;
+      const gDist = Math.hypot(gdx, gdy);
+      if (gDist <= gw.radius) {
+        inGravityWell = true;
+        if (gDist > 0.35) {
+          const pullScale = gw.pullStrength * 0.42 * dt;
+          gravPullX += (gdx / gDist) * pullScale;
+          gravPullY += (gdy / gDist) * pullScale;
+        }
+      }
+    }
+
     // Player Movement & Arena Obstacle Resolution
     const treeMovePct =
       this.getSkillTreeRank('loot_magnet') * 3 + this.getSkillTreeRank('swift_guard') * 4;
@@ -2498,6 +2564,7 @@ export class GameSimulation {
     if (this.overclockTimer > 0) spd *= this.pickedFlags.has('ab_overclock_epic') ? 1.45 : 1.32;
     if (this.mythicOverdriveTimer > 0) spd *= 1.2;
     if (this.reflexSurgeTimer > 0) spd *= 1.25;
+    if (inGravityWell) spd *= 0.82;
 
     if (Math.hypot(this.moveX, this.moveY) > 0.05) {
       const moveDx = this.moveX * spd * dt;
@@ -2534,6 +2601,10 @@ export class GameSimulation {
         }
       }
     }
+    if (inGravityWell) {
+      this.px += gravPullX;
+      this.py += gravPullY;
+    }
     for (let ti = this.overclockEchoTrail.length - 1; ti >= 0; ti -= 1) {
       this.overclockEchoTrail[ti].life -= dt;
       if (this.overclockEchoTrail[ti].life <= 0) {
@@ -2541,6 +2612,47 @@ export class GameSimulation {
       }
     }
     this.resolvePlayerBounds();
+
+    // Tape 04 Live Circuit Conduits: rhythmic 136 BPM floor rails shock careless footing
+    if (
+      this.conduitPlayerZapCd <= 0 &&
+      this.currentLayout.circuitConduits &&
+      this.currentLayout.circuitConduits.length > 0
+    ) {
+      for (const conduit of this.currentLayout.circuitConduits) {
+        const beatCycle = Math.floor(this.simTime * (136 / 60) * 0.25 + conduit.phaseOffset);
+        if (beatCycle % 2 !== 0) continue;
+        if (
+          this.distToSegment(this.px, this.py, conduit.x1, conduit.y1, conduit.x2, conduit.y2) <=
+          conduit.halfWidth + 0.28
+        ) {
+          this.conduitPlayerZapCd = 1.25;
+          const zapDmg = Math.max(8, Math.round(this.maxHp * 0.055));
+          this.damagePlayer(zapDmg);
+          this.audio.playSfx('lightning');
+          this.vfx.push({
+            kind: 'ring',
+            x: this.px,
+            y: this.py,
+            radius: 1.45,
+            color: '#4ADE80',
+            life: 0.24,
+            maxLife: 0.24,
+          });
+          this.floatingTexts.push({
+            x: this.px,
+            y: this.py - 0.8,
+            vy: -1.35,
+            text: 'LIVE RAIL!',
+            color: '#4ADE80',
+            life: 0.62,
+            maxLife: 0.62,
+          });
+          break;
+        }
+      }
+    }
+
     this.updateFogOfWar(dt);
     this.updateTrainingProgression(dt);
 
@@ -5227,18 +5339,34 @@ export class GameSimulation {
       ) {
         e.isEnraged = true;
         const speedBoost =
-          e.archetype === 'OverclockedSovereignBoss'
-            ? 1.32
-            : e.archetype === 'ShatteredHeartMonsterBoss'
-              ? 1.28
-              : 1.24;
+          e.archetype === 'DragonDeepWithinEncoreBoss'
+            ? 1.34
+            : e.archetype === 'OverclockedSovereignBoss'
+              ? 1.32
+              : e.archetype === 'GrandDollhouseMawEncoreBoss'
+                ? 1.3
+                : e.archetype === 'ShatteredHeartMonsterBoss'
+                  ? 1.28
+                  : e.archetype === 'DaBrigPsychonautBoss'
+                    ? 1.27
+                    : e.archetype === 'PorcelainMatriarchBoss'
+                      ? 1.26
+                      : 1.24;
         e.speed *= speedBoost;
         const phaseLabel =
-          e.archetype === 'ShatteredHeartMonsterBoss'
-            ? 'PHASE 2 CRIMSON FRENZY'
-            : e.archetype === 'OverclockedSovereignBoss'
-              ? 'PHASE 2 OVERCLOCK SURGE'
-              : 'PHASE 2 OVERDRIVE';
+          e.archetype === 'DragonDeepWithinEncoreBoss'
+            ? 'PHASE 2 NOT STEEL, NOT SKIN'
+            : e.archetype === 'DaBrigPsychonautBoss'
+              ? 'PHASE 2 COSMIC FREQUENCY'
+              : e.archetype === 'ShatteredHeartMonsterBoss'
+                ? 'PHASE 2 CRIMSON FRENZY'
+                : e.archetype === 'OverclockedSovereignBoss'
+                  ? 'PHASE 2 OVERCLOCK SURGE'
+                  : e.archetype === 'GrandDollhouseMawEncoreBoss'
+                    ? 'PHASE 2 ASHES & FANGS'
+                    : e.archetype === 'PorcelainMatriarchBoss'
+                      ? 'PHASE 2 SEVERED STRINGS'
+                      : 'PHASE 2 OVERDRIVE';
         this.showBanner(`${ENEMY_CATALOG[e.archetype].name.toUpperCase()} — ${phaseLabel}`, 3.0);
         this.triggerShake(9, 0.35);
         this.hitStopTimer = 0.032;
@@ -5548,13 +5676,39 @@ export class GameSimulation {
     return Math.sqrt(bestSq);
   }
 
+  private distToSegment(
+    px: number,
+    py: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ): number {
+    const abx = x2 - x1;
+    const aby = y2 - y1;
+    const abLenSq = abx * abx + aby * aby;
+    let t = abLenSq > 1e-6 ? ((px - x1) * abx + (py - y1) * aby) / abLenSq : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const cx = x1 + abx * t;
+    const cy = y1 + aby * t;
+    return Math.hypot(px - cx, py - cy);
+  }
+
   private applyEnemyTerrainHazards(e: EnemyEntity, wasKnocked = false): void {
     if (e.hp <= 0) return;
 
-    // 1. MRI Crater Rim Zap (fateful_mri_pit): Magnetic Arc Zap + 0.45s micro-stun (2.5s per-enemy ICD)
+    // 1. Pit Crater Rim Hazards: Fateful MRI Crater Zap, Cursery Rhymez Gear Crater, OR Steel & Flesh Molten Dragon-Core Conduit Pit
     if (e.mriZapCd <= 0) {
       for (const ob of this.levelObstacles) {
-        if (ob.role !== 'pit' && ob.kind !== 'mri_pit') continue;
+        if (
+          ob.role !== 'pit' &&
+          ob.kind !== 'mri_pit' &&
+          ob.kind !== 'gear_crater' &&
+          ob.kind !== 'dragon_core_pit'
+        ) {
+          continue;
+        }
         const rimTriggerDist = e.hitRadius + (wasKnocked ? 0.9 : 0.55);
         let nearRim = false;
         if (ob.polygon && ob.polygon.length >= 3) {
@@ -5568,30 +5722,43 @@ export class GameSimulation {
           nearRim = normDist <= 1.0;
         }
         if (nearRim) {
-          e.mriZapCd = 2.5;
-          const baseShock = Math.max(22, Math.round(this.getMagicAtk() * 1.15 + this.level * 6));
-          const zapDmg = e.isBoss ? Math.round(baseShock * 0.85) : baseShock;
-          e.stunTimer = Math.max(e.stunTimer, e.isBoss ? 0.22 : 0.45);
-          this.damageEnemy(e, zapDmg, true, 'MRI_ZAP', false, true);
-          this.audio.playSfx('lightning');
+          const isGearCrater = ob.kind === 'gear_crater';
+          const isDragonCore = ob.kind === 'dragon_core_pit';
+          e.mriZapCd = isDragonCore ? 2.15 : isGearCrater ? 2.4 : 2.5;
+          const baseHazard = isDragonCore
+            ? Math.max(30, Math.round(Math.max(this.getPhysAtk(), this.getMagicAtk()) * 1.28 + this.level * 8))
+            : isGearCrater
+              ? Math.max(26, Math.round(Math.max(this.getPhysAtk(), this.getMagicAtk()) * 1.2 + this.level * 7))
+              : Math.max(22, Math.round(this.getMagicAtk() * 1.15 + this.level * 6));
+          const hazardDmg = e.isBoss ? Math.round(baseHazard * 0.85) : baseHazard;
+          e.stunTimer = Math.max(e.stunTimer, e.isBoss ? 0.22 : isDragonCore ? 0.42 : isGearCrater ? 0.5 : 0.45);
+          this.damageEnemy(
+            e,
+            hazardDmg,
+            !isGearCrater,
+            isDragonCore ? 'CORE_BURN' : isGearCrater ? 'GEAR_SNAP' : 'MRI_ZAP',
+            false,
+            true,
+          );
+          this.audio.playSfx(isDragonCore ? 'blast' : isGearCrater ? 'hit' : 'lightning');
           this.vfx.push({
             kind: 'line',
             x: ob.x,
             y: ob.y,
             x2: e.x,
             y2: e.y,
-            width: 3.2,
-            color: '#22E5FF',
-            life: 0.24,
-            maxLife: 0.24,
-            skillKey: 'VoidSpark',
+            width: isDragonCore ? 3.8 : 3.2,
+            color: isDragonCore ? '#EF4444' : isGearCrater ? '#84CC16' : '#22E5FF',
+            life: 0.26,
+            maxLife: 0.26,
+            skillKey: isDragonCore ? 'EmberHex' : isGearCrater ? 'PhysicalStab' : 'VoidSpark',
           });
           this.vfx.push({
             kind: 'ring',
             x: e.x,
             y: e.y,
-            radius: 1.65,
-            color: '#A855F7',
+            radius: isDragonCore ? 1.95 : 1.75,
+            color: isDragonCore ? '#22C55E' : isGearCrater ? '#F59E0B' : '#A855F7',
             life: 0.28,
             maxLife: 0.28,
           });
@@ -5599,8 +5766,8 @@ export class GameSimulation {
             x: e.x,
             y: e.y - 0.85,
             vy: -1.45,
-            text: 'MRI ZAP!',
-            color: '#22E5FF',
+            text: isDragonCore ? 'CORE BURN!' : isGearCrater ? 'GEAR SNAP!' : 'MRI ZAP!',
+            color: isDragonCore ? '#F87171' : isGearCrater ? '#84CC16' : '#22E5FF',
             life: 0.8,
             maxLife: 0.8,
             big: true,
@@ -5612,7 +5779,120 @@ export class GameSimulation {
 
     if (e.hp <= 0) return;
 
-    // 2. Black-Water River Shore Chill (RiverZoneSpec): 1.2s 22% chill slow when touching river curb off-bridge
+    // 1b. Steel & Flesh Live Circuit Conduits: beat-synced 136 BPM high-voltage floor rails
+    if (
+      e.mriZapCd <= 0 &&
+      this.currentLayout.circuitConduits &&
+      this.currentLayout.circuitConduits.length > 0
+    ) {
+      for (const conduit of this.currentLayout.circuitConduits) {
+        const beatCycle = Math.floor(this.simTime * (136 / 60) * 0.25 + conduit.phaseOffset);
+        if (beatCycle % 2 !== 0) continue;
+        if (
+          this.distToSegment(e.x, e.y, conduit.x1, conduit.y1, conduit.x2, conduit.y2) <=
+          conduit.halfWidth + e.hitRadius + (wasKnocked ? 0.35 : 0.05)
+        ) {
+          e.mriZapCd = 1.85;
+          const voltBase = Math.max(24, Math.round(this.getMagicAtk() * 1.05 + this.level * 6));
+          const voltDmg = e.isBoss ? Math.round(voltBase * 0.75) : voltBase;
+          e.stunTimer = Math.max(e.stunTimer, e.isBoss ? 0.16 : 0.38);
+          this.damageEnemy(e, voltDmg, true, 'HIGH_VOLTAGE', false, true);
+          this.audio.playSfx('lightning');
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 1.55,
+            color: '#4ADE80',
+            life: 0.26,
+            maxLife: 0.26,
+          });
+          this.floatingTexts.push({
+            x: e.x,
+            y: e.y - 0.78,
+            vy: -1.35,
+            text: 'HIGH VOLTAGE!',
+            color: '#4ADE80',
+            life: 0.72,
+            maxLife: 0.72,
+            big: true,
+          });
+          break;
+        }
+      }
+    }
+
+    if (e.hp <= 0) return;
+
+    // 1c. Steel & Flesh Psychonaut Gravity Wells (static layout + Da Brig dynamic drops): slow + inward pull
+    if (
+      (this.currentLayout.gravityWells && this.currentLayout.gravityWells.length > 0) ||
+      this.dynamicGravityWells.length > 0
+    ) {
+      const wells = [
+        ...(this.currentLayout.gravityWells ?? []),
+        ...this.dynamicGravityWells,
+      ];
+      for (const well of wells) {
+        const gdx = well.x - e.x;
+        const gdy = well.y - e.y;
+        const gDist = Math.hypot(gdx, gdy);
+        if (gDist <= well.radius + e.hitRadius) {
+          e.riverChillTimer = Math.max(e.riverChillTimer, 1.15);
+          if (gDist > 0.45) {
+            const pullStep = (e.isBoss ? 0.012 : 0.036) * well.pullStrength;
+            const res = this.resolveAllSolidGeometry(
+              e.x + (gdx / gDist) * pullStep,
+              e.y + (gdy / gDist) * pullStep,
+              e.hitRadius,
+              0.7,
+            );
+            e.x = res.x;
+            e.y = res.y;
+          }
+          break;
+        }
+      }
+    }
+
+    if (e.hp <= 0) return;
+
+    // 2. Cursery Rhymez Walkable Toxic Nursery Mist Vents: 22% toxic slow + periodic lime venom corrosion
+    if (this.currentLayout.mistVents && this.currentLayout.mistVents.length > 0) {
+      for (const vent of this.currentLayout.mistVents) {
+        if (Math.hypot(e.x - vent.x, e.y - vent.y) <= vent.radius + e.hitRadius) {
+          e.riverChillTimer = Math.max(e.riverChillTimer, 1.35);
+          if (e.mriZapCd <= 0) {
+            e.mriZapCd = 1.65;
+            const mistDmg = Math.max(16, Math.round(this.getMagicAtk() * 0.72 + this.level * 4));
+            this.damageEnemy(e, e.isBoss ? Math.round(mistDmg * 0.75) : mistDmg, true, 'TOXIC_MIST', false, true);
+            this.vfx.push({
+              kind: 'ring',
+              x: e.x,
+              y: e.y,
+              radius: 1.35,
+              color: '#84CC16',
+              life: 0.26,
+              maxLife: 0.26,
+            });
+            this.floatingTexts.push({
+              x: e.x,
+              y: e.y - 0.72,
+              vy: -1.15,
+              text: 'MIST ROT!',
+              color: '#A3E635',
+              life: 0.65,
+              maxLife: 0.65,
+            });
+          }
+          break;
+        }
+      }
+    }
+
+    if (e.hp <= 0) return;
+
+    // 3. Black-Water River Shore Chill (RiverZoneSpec): 1.2s 22% chill slow when touching river curb off-bridge
     if (this.currentLayout.riverZones.length > 0) {
       let onBridge = false;
       for (const br of this.currentLayout.bridgeSpans) {
@@ -5795,6 +6075,171 @@ export class GameSimulation {
               const a = (s / 6) * Math.PI * 2 + waveNum * 0.52;
               this.spawnEnemyProjectile(e.x, e.y, a, 6.6, e.damage * 0.72);
             }
+          }
+        }
+        if (e.bossActiveTimer <= 0 || e.bossPulseWavesLeft <= 0) {
+          e.bossActiveKind = null;
+          e.bossActiveTimer = 0;
+        }
+        return moveSpd;
+      }
+
+      if (e.bossActiveKind === 'marionette_lasers') {
+        moveSpd *= e.isEnraged ? 0.34 : 0.18;
+        const sweepRate = e.isEnraged ? 1.38 : 1.02;
+        e.bossBeamAngle += e.bossBeamSweepDir * sweepRate * dt;
+        const strings = e.isEnraged ? 5 : 3;
+        const playerAng = Math.atan2(dy, dx);
+        if (e.bossBeamTickCd <= 0 && dist <= 12.0) {
+          for (let s = 0; s < strings; s += 1) {
+            const strAng = e.bossBeamAngle + (s / strings) * Math.PI * 2;
+            if (this.shortestAngleDiff(playerAng, strAng) <= 0.11) {
+              e.bossBeamTickCd = 0.23;
+              this.damagePlayer(e.damage * 0.9);
+              break;
+            }
+          }
+        }
+        if (e.bossActiveTimer <= 0) {
+          e.bossActiveKind = null;
+          const snapVolley = e.isEnraged ? 8 : 5;
+          const aim = Math.atan2(dy, dx);
+          for (let k = 0; k < snapVolley; k += 1) {
+            const offset = (k - (snapVolley - 1) * 0.5) * 0.18;
+            this.spawnEnemyProjectile(e.x, e.y, aim + offset, 7.6, e.damage * 0.72);
+          }
+          this.audio.playSfx('lightning');
+        }
+        return moveSpd;
+      }
+
+      if (e.bossActiveKind === 'rosie_shockwave') {
+        moveSpd *= e.isEnraged ? 0.52 : 0.34;
+        e.bossPulseWaveCd -= dt;
+        if (e.bossPulseWavesLeft > 0 && e.bossPulseWaveCd <= 0) {
+          e.bossPulseWavesLeft -= 1;
+          e.bossPulseWaveCd = e.isEnraged ? 0.3 : 0.4;
+          const totalWaves = e.isEnraged ? 4 : 3;
+          const waveNum = totalWaves - e.bossPulseWavesLeft;
+          const ringR = 2.4 + waveNum * 1.65;
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: ringR,
+            color: waveNum % 2 === 0 ? '#84CC16' : '#EF4444',
+            life: 0.44,
+            maxLife: 0.44,
+          });
+          this.triggerShake(7, 0.18);
+          this.audio.playSfx('blast');
+          if (dist <= ringR + 0.4 && dist >= Math.max(0, ringR - 2.35)) {
+            this.damagePlayer(e.damage * 1.1);
+          }
+          const splinters = e.isEnraged ? 8 : 5;
+          for (let s = 0; s < splinters; s += 1) {
+            const a = (s / splinters) * Math.PI * 2 + waveNum * 0.48;
+            this.spawnEnemyProjectile(e.x, e.y, a, 6.8, e.damage * 0.74);
+          }
+        }
+        if (e.bossActiveTimer <= 0 || e.bossPulseWavesLeft <= 0) {
+          e.bossActiveKind = null;
+          e.bossActiveTimer = 0;
+        }
+        return moveSpd;
+      }
+
+      if (e.bossActiveKind === 'frequency_spiral') {
+        moveSpd *= e.isEnraged ? 0.42 : 0.24;
+        e.bossPulseWaveCd -= dt;
+        e.bossBeamAngle += e.bossBeamSweepDir * (e.isEnraged ? 2.4 : 1.75) * dt;
+        if (e.bossPulseWavesLeft > 0 && e.bossPulseWaveCd <= 0) {
+          e.bossPulseWavesLeft -= 1;
+          e.bossPulseWaveCd = e.isEnraged ? 0.22 : 0.28;
+          const spokes = e.isEnraged ? 8 : 6;
+          for (let s = 0; s < spokes; s += 1) {
+            const ang = e.bossBeamAngle + (s / spokes) * Math.PI * 2;
+            this.spawnEnemyProjectile(e.x, e.y, ang, e.isEnraged ? 7.6 : 6.7, e.damage * 0.72);
+          }
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 2.8,
+            color: '#22C55E',
+            life: 0.3,
+            maxLife: 0.3,
+          });
+          this.audio.playSfx('lightning');
+        }
+        if (e.bossActiveTimer <= 0 || e.bossPulseWavesLeft <= 0) {
+          e.bossActiveKind = null;
+          e.bossActiveTimer = 0;
+        }
+        return moveSpd;
+      }
+
+      if (e.bossActiveKind === 'dragon_breath') {
+        moveSpd *= e.isEnraged ? 0.34 : 0.2;
+        const sweepRate = e.isEnraged ? 1.48 : 1.12;
+        e.bossBeamAngle += e.bossBeamSweepDir * sweepRate * dt;
+        const playerAng = Math.atan2(dy, dx);
+        if (e.bossBeamTickCd <= 0) {
+          e.bossBeamTickCd = 0.19;
+          if (dist <= 11.4 && this.shortestAngleDiff(playerAng, e.bossBeamAngle) <= 0.17) {
+            this.damagePlayer(e.damage * 1.02);
+          }
+          // Trail molten steel-and-flame sparks along the breath arc
+          this.spawnEnemyProjectile(
+            e.x,
+            e.y,
+            e.bossBeamAngle + (Math.random() - 0.5) * 0.22,
+            e.isEnraged ? 8.2 : 7.2,
+            e.damage * 0.7,
+          );
+        }
+        if (e.bossActiveTimer <= 0) {
+          e.bossActiveKind = null;
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 3.4,
+            color: '#EF4444',
+            life: 0.34,
+            maxLife: 0.34,
+          });
+        }
+        return moveSpd;
+      }
+
+      if (e.bossActiveKind === 'dragon_core_shockwave') {
+        moveSpd *= e.isEnraged ? 0.5 : 0.32;
+        e.bossPulseWaveCd -= dt;
+        if (e.bossPulseWavesLeft > 0 && e.bossPulseWaveCd <= 0) {
+          e.bossPulseWavesLeft -= 1;
+          e.bossPulseWaveCd = e.isEnraged ? 0.28 : 0.38;
+          const totalWaves = e.isEnraged ? 4 : 3;
+          const waveNum = totalWaves - e.bossPulseWavesLeft;
+          const ringR = 2.6 + waveNum * 1.75;
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: ringR,
+            color: waveNum % 2 === 0 ? '#22C55E' : '#EF4444',
+            life: 0.42,
+            maxLife: 0.42,
+          });
+          this.triggerShake(8, 0.2);
+          this.audio.playSfx('blast');
+          if (dist <= ringR + 0.45 && dist >= Math.max(0, ringR - 2.4)) {
+            this.damagePlayer(e.damage * 1.12);
+          }
+          const shards = e.isEnraged ? 9 : 6;
+          for (let s = 0; s < shards; s += 1) {
+            const a = (s / shards) * Math.PI * 2 + waveNum * 0.42;
+            this.spawnEnemyProjectile(e.x, e.y, a, 7.2, e.damage * 0.76);
           }
         }
         if (e.bossActiveTimer <= 0 || e.bossPulseWavesLeft <= 0) {
@@ -6037,6 +6482,235 @@ export class GameSimulation {
           e.telegraphY = this.py;
           e.telegraphRadius = 2.75;
           e.bossTelegraphKind = 'radial_shards';
+        }
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      case 'ClockworkMatronMiniBoss': {
+        if (
+          pat % 2 === 1 &&
+          e.bossSummonCd <= 0 &&
+          this.countEnemiesOfArchetype('WindUpSoldier') < 5
+        ) {
+          // Wind-up minion burst + ticking shockwave ring
+          e.bossSummonCd = 9.5;
+          e.attackCooldown = 2.75;
+          for (let k = 0; k < 2; k += 1) {
+            const a = Math.atan2(dy, dx) + (k === 0 ? -0.9 : 0.9);
+            const pos = this.findClearPosition(e.x + Math.cos(a) * 2.5, e.y + Math.sin(a) * 2.5, 0.55, 1.4);
+            this.createEnemy('WindUpSoldier', pos.x, pos.y, false, false);
+          }
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 3.4,
+            color: '#84CC16',
+            life: 0.42,
+            maxLife: 0.42,
+          });
+          this.pushCombatLog('Clockwork Matron wound up Razor Soldiers!', '#A3E635');
+          this.audio.playSfx('incursion');
+        } else {
+          // Sweeping brass pendulum blade cleave + cog crescent
+          const dur = this.alignWindupToBeat(0.68);
+          e.attackCooldown = 3.05;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 2.85;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'pendulum_sweep';
+          this.audio.playSfx('telegraph');
+        }
+        break;
+      }
+
+      case 'PorcelainMatriarchBoss': {
+        const slot = pat % 3;
+        if (slot === 0) {
+          // Marionette string laser lines sweeping the nursery
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.68 : 0.8);
+          e.attackCooldown = e.isEnraged ? 2.6 : 3.55;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 2.6;
+          e.bossBeamAngle = Math.atan2(dy, dx) - 0.35;
+          e.bossBeamSweepDir = pat % 2 === 0 ? 1 : -1;
+          e.bossTelegraphKind = 'marionette_lasers';
+          this.audio.playSfx('telegraph');
+        } else if (
+          slot === 1 &&
+          e.bossSummonCd <= 0 &&
+          this.countEnemiesOfArchetype('PorcelainStalker') < 6
+        ) {
+          // Summon Porcelain Stalkers dropped on violet puppet strings
+          e.bossSummonCd = 8.8;
+          e.attackCooldown = e.isEnraged ? 2.2 : 2.9;
+          const summonCount = e.isEnraged ? 3 : 2;
+          for (let k = 0; k < summonCount; k += 1) {
+            const a = (k / summonCount) * Math.PI * 2 + this.simTime;
+            const pos = this.findClearPosition(e.x + Math.cos(a) * 2.8, e.y + Math.sin(a) * 2.8, 0.5, 1.4);
+            this.createEnemy('PorcelainStalker', pos.x, pos.y, false, false);
+          }
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 3.6,
+            color: '#A855F7',
+            life: 0.42,
+            maxLife: 0.42,
+          });
+          this.pushCombatLog('The Porcelain Matriarch dropped Porcelain Stalkers!', '#D8B4FE');
+          this.audio.playSfx('incursion');
+        } else {
+          // Aimed twin sewing-needle lance volley + shatter slam
+          const dur = this.alignWindupToBeat(0.66);
+          e.attackCooldown = e.isEnraged ? 2.3 : 3.2;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 2.65;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'needle_volley';
+          this.audio.playSfx('telegraph');
+        }
+        break;
+      }
+
+      case 'GrandDollhouseMawEncoreBoss': {
+        if (pat % 2 === 0) {
+          // Ring-Around-the-Rosie expanding shockwave slams
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.62 : 0.74);
+          e.attackCooldown = e.isEnraged ? 2.4 : 3.35;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 3.6;
+          e.bossTelegraphKind = 'rosie_shockwave';
+        } else {
+          // Lunging Maw Toybox Ambush slam + Jack-in-the-Box ambush pop
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.6 : 0.72);
+          e.attackCooldown = e.isEnraged ? 2.25 : 3.15;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 3.0;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'toybox_ambush';
+        }
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      case 'SuitedSilverbackMiniBoss': {
+        if (pat % 2 === 0) {
+          // Telegraphed seismic leap slam onto the steel floor
+          const dur = this.alignWindupToBeat(0.7);
+          e.attackCooldown = 3.15;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 2.85;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'seismic_leap';
+        } else {
+          // Heavy chrome-knuckle shockwave slam + aimed emerald arc fan
+          const dur = this.alignWindupToBeat(0.64);
+          e.attackCooldown = 2.95;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 3.55;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'silverback_slam';
+        }
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      case 'DaBrigPsychonautBoss': {
+        const slot = pat % 3;
+        if (slot === 0) {
+          // Psychonaut cosmic rift teleport flank + burst
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.56 : 0.68);
+          e.attackCooldown = e.isEnraged ? 2.3 : 3.15;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          const flankAng = Math.atan2(dy, dx) + (pat % 2 === 0 ? 1.45 : -1.45);
+          const dest = this.findClearPosition(
+            this.px + Math.cos(flankAng) * 6.8,
+            this.py + Math.sin(flankAng) * 6.8,
+            e.hitRadius,
+            2.2,
+          );
+          e.telegraphX = dest.x;
+          e.telegraphY = dest.y;
+          e.telegraphRadius = 2.8;
+          e.bossBeamAngle = Math.atan2(dest.y - e.y, dest.x - e.x);
+          e.bossTelegraphKind = 'psychonaut_teleport';
+          this.audio.playSfx('telegraph');
+        } else if (slot === 1) {
+          // 136 BPM emerald frequency spiral waves
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.62 : 0.74);
+          e.attackCooldown = e.isEnraged ? 2.55 : 3.45;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 2.9;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossBeamSweepDir = pat % 2 === 0 ? 1 : -1;
+          e.bossTelegraphKind = 'frequency_spiral';
+          this.audio.playSfx('telegraph');
+        } else {
+          // Drop temporary Psychonaut Gravity Wells + optional PsychonautScout reinforcement
+          const dur = this.alignWindupToBeat(0.66);
+          e.attackCooldown = e.isEnraged ? 2.4 : 3.25;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 3.2;
+          e.bossTelegraphKind = 'gravity_well_drop';
+          this.audio.playSfx('telegraph');
+        }
+        break;
+      }
+
+      case 'DragonDeepWithinEncoreBoss': {
+        if (pat % 2 === 0) {
+          // Sweeping molten steel-and-flame dragon breath arc
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.64 : 0.78);
+          e.attackCooldown = e.isEnraged ? 2.45 : 3.4;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 2.8;
+          e.bossBeamSweepDir = pat % 4 === 0 ? 1 : -1;
+          e.bossBeamAngle = Math.atan2(dy, dx) - e.bossBeamSweepDir * 0.72;
+          e.bossTelegraphKind = 'dragon_breath';
+        } else {
+          // Multi-wave Dragon-Core reactor shockwaves + capped EmberCircuitDrake summon
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.6 : 0.74);
+          e.attackCooldown = e.isEnraged ? 2.3 : 3.25;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 3.7;
+          e.bossTelegraphKind = 'dragon_core_shockwave';
         }
         this.audio.playSfx('telegraph');
         break;
@@ -6295,6 +6969,263 @@ export class GameSimulation {
           const a = (k / shards) * Math.PI * 2 + e.aiTimer * 1.3;
           const spd = k % 2 === 0 ? 7.2 : 5.7;
           this.spawnEnemyProjectile(e.x, e.y, a, spd, e.damage * 0.76);
+        }
+        break;
+      }
+
+      case 'pendulum_sweep': {
+        const baseAng = Math.atan2(e.telegraphY - e.y, e.telegraphX - e.x);
+        this.performSweptBossDash(e, e.telegraphX, e.telegraphY, 0.72, 1.18, '#84CC16');
+        // Wide brass pendulum 5-blade cog arc
+        for (const off of [-0.52, -0.26, 0, 0.26, 0.52]) {
+          this.spawnEnemyProjectile(e.x, e.y, baseAng + off, 7.6, e.damage * 0.74);
+        }
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 3.1,
+          color: '#84CC16',
+          life: 0.34,
+          maxLife: 0.34,
+        });
+        this.triggerShake(6, 0.18);
+        this.audio.playSfx('hit');
+        break;
+      }
+
+      case 'marionette_lasers': {
+        e.bossActiveKind = 'marionette_lasers';
+        e.bossActiveTimer = e.isEnraged ? 1.35 : 1.1;
+        e.bossBeamTickCd = 0;
+        this.triggerShake(7, 0.24);
+        this.audio.playSfx('boss');
+        break;
+      }
+
+      case 'needle_volley': {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.telegraphX,
+          y: e.telegraphY,
+          radius: e.telegraphRadius,
+          color: '#A855F7',
+          life: 0.32,
+          maxLife: 0.32,
+        });
+        this.triggerShake(6, 0.18);
+        this.audio.playSfx('blast');
+        if (Math.hypot(this.px - e.telegraphX, this.py - e.telegraphY) <= e.telegraphRadius) {
+          this.damagePlayer(e.damage * 1.16);
+        }
+        const aim = Math.atan2(dy, dx);
+        const needles = e.isEnraged ? 9 : 5;
+        for (let k = 0; k < needles; k += 1) {
+          const spread = (k - (needles - 1) * 0.5) * 0.15;
+          this.spawnEnemyProjectile(e.x, e.y, aim + spread, e.isEnraged ? 8.6 : 7.8, e.damage * 0.78);
+        }
+        break;
+      }
+
+      case 'rosie_shockwave': {
+        e.bossActiveKind = 'rosie_shockwave';
+        e.bossPulseWavesLeft = e.isEnraged ? 4 : 3;
+        e.bossPulseWaveCd = 0;
+        e.bossActiveTimer = e.isEnraged ? 1.45 : 1.25;
+        break;
+      }
+
+      case 'toybox_ambush': {
+        this.performSweptBossDash(e, e.telegraphX, e.telegraphY, 0.88, 1.25, '#EF4444');
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 3.8,
+          color: '#EF4444',
+          life: 0.38,
+          maxLife: 0.38,
+        });
+        this.triggerShake(8, 0.24);
+        this.audio.playSfx('blast');
+        const burst = e.isEnraged ? 12 : 8;
+        for (let k = 0; k < burst; k += 1) {
+          const a = (k / burst) * Math.PI * 2 + e.aiTimer;
+          this.spawnEnemyProjectile(e.x, e.y, a, 6.9, e.damage * 0.76);
+        }
+        if (e.bossSummonCd <= 0 && this.countEnemiesOfArchetype('JackInBoxMimic') < 5) {
+          e.bossSummonCd = 9.0;
+          for (let k = 0; k < 2; k += 1) {
+            const a = k * Math.PI + this.simTime;
+            const pos = this.findClearPosition(e.x + Math.cos(a) * 2.8, e.y + Math.sin(a) * 2.8, 0.55, 1.4);
+            this.createEnemy('JackInBoxMimic', pos.x, pos.y, false, false);
+          }
+          this.pushCombatLog('Grand Dollhouse Maw sprung a Toybox Ambush!', '#EF4444');
+          this.audio.playSfx('incursion');
+        }
+        break;
+      }
+
+      case 'seismic_leap': {
+        this.performSweptBossDash(e, e.telegraphX, e.telegraphY, 0.92, 1.24, '#22C55E');
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 3.6,
+          color: '#22C55E',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        this.triggerShake(8, 0.24);
+        this.audio.playSfx('blast');
+        if (Math.hypot(this.px - e.x, this.py - e.y) <= 3.1) {
+          this.damagePlayer(e.damage * 1.18);
+        }
+        for (let k = 0; k < 8; k += 1) {
+          const a = (k / 8) * Math.PI * 2 + 0.2;
+          this.spawnEnemyProjectile(e.x, e.y, a, 6.9, e.damage * 0.72);
+        }
+        break;
+      }
+
+      case 'silverback_slam': {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: e.telegraphRadius,
+          color: '#4ADE80',
+          life: 0.38,
+          maxLife: 0.38,
+        });
+        this.triggerShake(7, 0.22);
+        this.audio.playSfx('blast');
+        if (dist <= e.telegraphRadius + 0.35) {
+          this.damagePlayer(e.damage * 1.14);
+        }
+        const aim = Math.atan2(dy, dx);
+        for (let k = -2; k <= 2; k += 1) {
+          this.spawnEnemyProjectile(e.x, e.y, aim + k * 0.22, 7.6, e.damage * 0.74);
+        }
+        break;
+      }
+
+      case 'psychonaut_teleport': {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 2.8,
+          color: '#22C55E',
+          life: 0.32,
+          maxLife: 0.32,
+        });
+        const dest = this.findClearPosition(e.telegraphX, e.telegraphY, e.hitRadius, 1.8);
+        e.x = dest.x;
+        e.y = dest.y;
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 3.3,
+          color: '#4ADE80',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        this.triggerShake(6, 0.18);
+        this.audio.playSfx('lightning');
+        if (Math.hypot(this.px - e.x, this.py - e.y) <= 2.6) {
+          this.damagePlayer(e.damage * 1.1);
+        }
+        const bolts = e.isEnraged ? 8 : 6;
+        const aim = Math.atan2(this.py - e.y, this.px - e.x);
+        for (let k = 0; k < bolts; k += 1) {
+          const a = aim + (k / bolts) * Math.PI * 2;
+          this.spawnEnemyProjectile(e.x, e.y, a, e.isEnraged ? 7.8 : 7.0, e.damage * 0.74);
+        }
+        break;
+      }
+
+      case 'frequency_spiral': {
+        e.bossActiveKind = 'frequency_spiral';
+        e.bossPulseWavesLeft = e.isEnraged ? 6 : 5;
+        e.bossPulseWaveCd = 0;
+        e.bossActiveTimer = e.isEnraged ? 1.55 : 1.5;
+        this.triggerShake(6, 0.2);
+        this.audio.playSfx('boss');
+        break;
+      }
+
+      case 'gravity_well_drop': {
+        const dropCount = e.isEnraged ? 2 : 1;
+        for (let d = 0; d < dropCount; d += 1) {
+          const offsetAng = d * Math.PI + this.simTime;
+          const distOff = d === 0 ? 0.5 : 3.2;
+          const gx = e.telegraphX + Math.cos(offsetAng) * distOff;
+          const gy = e.telegraphY + Math.sin(offsetAng) * distOff;
+          this.dynamicGravityWells.push({
+            x: gx,
+            y: gy,
+            radius: e.isEnraged ? 3.55 : 3.2,
+            pullStrength: e.isEnraged ? 2.5 : 2.1,
+            life: 6.5,
+            maxLife: 6.5,
+          });
+          if (this.dynamicGravityWells.length > 4) {
+            this.dynamicGravityWells.shift();
+          }
+          this.vfx.push({
+            kind: 'ring',
+            x: gx,
+            y: gy,
+            radius: 3.3,
+            color: '#22C55E',
+            life: 0.4,
+            maxLife: 0.4,
+          });
+        }
+        this.triggerShake(6, 0.2);
+        this.audio.playSfx('incursion');
+        if (Math.hypot(this.px - e.telegraphX, this.py - e.telegraphY) <= e.telegraphRadius * 0.85) {
+          this.damagePlayer(e.damage * 0.96);
+        }
+        if (e.bossSummonCd <= 0 && this.countEnemiesOfArchetype('PsychonautScout') < 5) {
+          e.bossSummonCd = 9.0;
+          const summonCount = e.isEnraged ? 2 : 1;
+          for (let k = 0; k < summonCount; k += 1) {
+            const a = k * Math.PI + this.simTime;
+            const pos = this.findClearPosition(e.x + Math.cos(a) * 2.8, e.y + Math.sin(a) * 2.8, 0.55, 1.5);
+            this.createEnemy('PsychonautScout', pos.x, pos.y, false, false);
+          }
+          this.pushCombatLog('Da Brig warped in Psychonaut Scouts — hold the frequency!', '#4ADE80');
+        }
+        break;
+      }
+
+      case 'dragon_breath': {
+        e.bossActiveKind = 'dragon_breath';
+        e.bossActiveTimer = e.isEnraged ? 1.55 : 1.3;
+        e.bossBeamTickCd = 0;
+        this.triggerShake(9, 0.28);
+        this.audio.playSfx('boss');
+        break;
+      }
+
+      case 'dragon_core_shockwave': {
+        e.bossActiveKind = 'dragon_core_shockwave';
+        e.bossPulseWavesLeft = e.isEnraged ? 4 : 3;
+        e.bossPulseWaveCd = 0;
+        e.bossActiveTimer = e.isEnraged ? 1.4 : 1.25;
+        if (e.bossSummonCd <= 0 && this.countEnemiesOfArchetype('EmberCircuitDrake') < 5) {
+          e.bossSummonCd = 9.5;
+          for (let k = 0; k < 2; k += 1) {
+            const a = k * Math.PI + this.simTime;
+            const pos = this.findClearPosition(e.x + Math.cos(a) * 3.0, e.y + Math.sin(a) * 3.0, 0.55, 1.6);
+            this.createEnemy('EmberCircuitDrake', pos.x, pos.y, false, false);
+          }
+          this.pushCombatLog('Not steel, not skin — Ember Circuit Drakes erupted from the core!', '#F87171');
+          this.audio.playSfx('incursion');
         }
         break;
       }
@@ -6726,6 +7657,7 @@ export class GameSimulation {
       tapeCode: episodeManifest.tapeCode,
       channelLabel: episodeManifest.channelLabel,
       isTrainingRun: this.isTrainingRun,
+      trainingStepId: trainingStep?.id,
       trainingPromptTitle: trainingStep?.title,
       trainingPromptBody: trainingStep?.body,
       minimap: {
@@ -6812,24 +7744,37 @@ export class GameSimulation {
       heroSkin?: string;
     };
     const raw = prof.equippedHeroSkin ?? prof.selectedHeroSkin ?? prof.heroSkin;
-    if (raw === 'skin_reaper_hood' || raw === 'skin_horned_lager' || raw === 'hero_hooded') {
-      return raw;
-    }
     const skin = getSkinById(raw);
-    if (skin?.id === 'hero_reaper_shroud') {
-      return 'skin_reaper_hood';
+    if (skin?.spriteKey) {
+      return skin.spriteKey as GothicUnitKey;
+    }
+    if (
+      raw === 'skin_reaper_hood' ||
+      raw === 'skin_reaper_shroud' ||
+      raw === 'skin_diaper_menace' ||
+      raw === 'skin_island_castaway' ||
+      raw === 'skin_horned_lager' ||
+      raw === 'hero_hooded'
+    ) {
+      return raw;
     }
     return 'hero_hooded';
   }
 
   private getEquippedBotSkinKey(): GothicUnitKey {
     const raw = this.profile.equippedBotSkin;
-    if (raw === 'lager_bot' || raw === 'lilbot') {
-      return raw;
-    }
     const skin = getSkinById(raw);
-    if (skin?.id === 'bot_horned_lager') {
-      return 'lager_bot';
+    if (skin?.spriteKey) {
+      return skin.spriteKey as GothicUnitKey;
+    }
+    if (
+      raw === 'lager_bot' ||
+      raw === 'lilbot' ||
+      raw === 'skin_mini_lager_horn' ||
+      raw === 'skin_chaos_experiment' ||
+      raw === 'skin_crt_skull'
+    ) {
+      return raw;
     }
     return 'lilbot';
   }
@@ -6962,7 +7907,7 @@ export class GameSimulation {
     );
     const bossActive = this.bossLockActive || this.enemies.some((en) => en.isBoss);
 
-    // 1. REAL-TIME 3D TOON-SHADED WEBGL WORLD UNDERLAY (automatic 2D fallback if WebGL unavailable)
+    // 1. REAL-TIME 3D TOON-SHADED WEBGL WORLD UNDERLAY (automatic 2D painted fallback if WebGL unavailable)
     const drew3D = Boolean(
       threeRenderer?.renderFrame(
         this.currentLayout,
@@ -6978,6 +7923,10 @@ export class GameSimulation {
         beatWave,
         songProgress,
         bossActive,
+        this.px,
+        this.py,
+        this.halfwayPortal.active,
+        this.halfwayPortal.charge,
       ),
     );
 
@@ -6996,96 +7945,144 @@ export class GameSimulation {
       };
       drawPaintedArenaBackdrop(ctx, this.currentLayout, arenaRect);
       drawStandaloneGroundLayers(ctx, this.currentLayout, toScreen, worldPx, this.simTime, beatWave);
+      drawPaintedArenaDynamicOverlay(
+        ctx,
+        this.currentLayout,
+        this.simTime,
+        beatWave,
+        toScreen,
+        worldPx,
+      );
     }
-    drawPaintedArenaDynamicOverlay(
+
+    // Data-driven Hades Readability Wash + Beat-Synced VHS Horizon Glow + GlitchBorn Weather
+    const activeTrackId = this.track?.trackId ?? 'track_01_feed_king';
+    drawBiomeReadabilityAndWeather(
       ctx,
-      this.currentLayout,
+      activeTrackId,
+      width,
+      height,
       this.simTime,
       beatWave,
-      toScreen,
-      worldPx,
-      this.track.trackId,
+      this.beatPulseStrength,
     );
-
-    if (isPaintedClifftop) {
-      // Subtle living twilight chasm mist drifting past the outer cliff edges
-      ctx.save();
-      const mistDrift = Math.sin(this.simTime * 0.35) * 32;
-      const chasmGlow = ctx.createRadialGradient(
-        width * 0.5 + mistDrift,
-        height * 0.92,
-        24,
-        width * 0.5 + mistDrift,
-        height * 0.92,
-        width * 0.52,
-      );
-      chasmGlow.addColorStop(0, 'rgba(139, 92, 246, 0.08)');
-      chasmGlow.addColorStop(1, 'rgba(10, 8, 22, 0)');
-      ctx.fillStyle = chasmGlow;
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
-    }
-
-    // Subtle beat-synced atmospheric wash across the arena
-    if (this.beatPulseStrength > 0.02) {
-      const pulseR = Math.max(width, height) * 0.58;
-      const pulseGrad = ctx.createRadialGradient(
-        width * 0.5,
-        height * 0.5,
-        pulseR * 0.12,
-        width * 0.5,
-        height * 0.5,
-        pulseR,
-      );
-      const pAlpha = (0.038 * this.beatPulseStrength).toFixed(3);
-      pulseGrad.addColorStop(
-        0,
-        isFateful ? `rgba(56, 189, 248, ${pAlpha})` : `rgba(168, 85, 247, ${pAlpha})`,
-      );
-      pulseGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = pulseGrad;
-      ctx.fillRect(0, 0, width, height);
-    }
-
-    // Fateful Hospital Midnight Rain Streaks & Subtle Flickering ER Fluorescent Tone
-    if (isFateful) {
-      ctx.save();
-      const flicker = Math.sin(this.simTime * 19.3) * Math.sin(this.simTime * 7.1) > 0.86 ? 0.04 : 0;
-      if (flicker > 0) {
-        ctx.fillStyle = `rgba(186, 230, 253, ${flicker})`;
-        ctx.fillRect(0, 0, width, height);
-      }
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.13)';
-      ctx.lineWidth = 1.05;
-      ctx.beginPath();
-      const dropCount = 32;
-      for (let r = 0; r < dropCount; r += 1) {
-        const seed = r * 137.5;
-        const rx = ((seed * 19.3 + this.simTime * 110) % (width + 120)) - 60;
-        const ry = ((seed * 27.1 + this.simTime * 460) % (height + 90)) - 45;
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 7, ry + 22);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
 
     // 2. Ground Zones (Animated Acid Mist, Magma Fissures, Lightning Pylon, Ember Delay)
     for (const z of this.zones) {
       drawGroundZoneAnimated(ctx, z, toScreen, this.simTime);
     }
 
-    // 2.25 Real Painted Architectural Extraction Doorway (Northern Stone Archway in Feed King / EXIT Doors in Fateful)
-    drawArchitecturalExtractionPortal(
-      ctx,
-      this.currentLayout.extractionArch,
-      this.halfwayPortal.active,
-      this.halfwayPortal.charge,
-      this.simTime,
-      beatWave,
-      toScreen,
-      worldPx,
-    );
+    // 2.1 Dynamic Da Brig Psychonaut Gravity Wells (temporary boss-dropped cosmic warp rings)
+    if (this.dynamicGravityWells.length > 0) {
+      for (const gw of this.dynamicGravityWells) {
+        const gp = toScreen(gw.x, gw.y);
+        const rx = gw.radius * worldPx;
+        const ry = gw.radius * worldPx * ISO_PITCH;
+        const fade = Math.min(1, gw.life / 1.0);
+        const spin = this.simTime * 2.1;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        const grad = ctx.createRadialGradient(gp.x, gp.y, rx * 0.08, gp.x, gp.y, rx);
+        grad.addColorStop(0, 'rgba(34, 197, 94, 0.34)');
+        grad.addColorStop(0.6, 'rgba(20, 83, 45, 0.22)');
+        grad.addColorStop(1, 'rgba(9, 9, 13, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(gp.x, gp.y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#4ADE80';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([10, 7]);
+        ctx.lineDashOffset = -spin * 16;
+        ctx.beginPath();
+        ctx.ellipse(gp.x, gp.y, rx * 0.94, ry * 0.94, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const inwardR = 0.28 + 0.64 * (1 - ((this.simTime * 0.9) % 1));
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(gp.x, gp.y, rx * inwardR, ry * inwardR, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 2.25 Extraction Doorway — 3D Archway renders in WebGL; render crisp ground trigger ring + charge arc on top (or full 2D arch fallback when !drew3D)
+    if (!drew3D) {
+      drawArchitecturalExtractionPortal(
+        ctx,
+        this.currentLayout.extractionArch,
+        this.halfwayPortal.active,
+        this.halfwayPortal.charge,
+        this.simTime,
+        beatWave,
+        toScreen,
+        worldPx,
+      );
+    } else {
+      const arch = this.currentLayout.extractionArch;
+      const tp = toScreen(arch.triggerX, arch.triggerY);
+      const rx = 2.9 * worldPx;
+      const ry = 2.9 * worldPx * ISO_PITCH;
+      ctx.save();
+      if (this.halfwayPortal.active) {
+        const portalStamp = this.getRadialStamp(
+          'portal_3d_active',
+          'rgba(192, 132, 252, 0.52)',
+          'rgba(34, 229, 255, 0.22)',
+          'rgba(0, 0, 0, 0)',
+        );
+        this.drawRadialStamp(ctx, portalStamp, tp.x, tp.y, rx * 1.15, ry * 1.15, 0.72 + beatWave * 0.28);
+        ctx.strokeStyle = this.halfwayPortal.charge > 0.01 ? '#FDE68A' : '#C084FC';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([10, 6]);
+        ctx.lineDashOffset = -this.simTime * 28;
+        ctx.beginPath();
+        ctx.ellipse(tp.x, tp.y, rx * 0.92, ry * 0.92, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (this.halfwayPortal.charge > 0.01) {
+          ctx.beginPath();
+          ctx.ellipse(
+            tp.x,
+            tp.y,
+            rx * 0.84,
+            ry * 0.84,
+            0,
+            -Math.PI / 2,
+            -Math.PI / 2 + this.halfwayPortal.charge * Math.PI * 2,
+          );
+          ctx.strokeStyle = '#FEF08A';
+          ctx.lineWidth = 4.5;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+
+        ctx.font = '800 12px "Cinzel", Georgia, serif';
+        ctx.textAlign = 'center';
+        const pLabel =
+          this.halfwayPortal.charge > 0.01
+            ? `EXTRACTING · ${Math.round(this.halfwayPortal.charge * 100)}%`
+            : `${arch.label.toUpperCase()} · OPEN`;
+        ctx.fillStyle = 'rgba(4, 3, 10, 0.94)';
+        ctx.fillText(pLabel, tp.x + 1, tp.y + ry + 18);
+        ctx.fillStyle = this.halfwayPortal.charge > 0.01 ? '#FDE68A' : '#E9D5FF';
+        ctx.fillText(pLabel, tp.x, tp.y + ry + 17);
+      } else {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.ellipse(tp.x, tp.y, rx * 0.82, ry * 0.82, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
 
     // 2.5 First-15-Seconds Zero-Text Signpost Trail toward nearest Shrine or Vault Chest
     if (this.simTime < 18) {
@@ -7279,36 +8276,60 @@ export class GameSimulation {
           0.65 + chargePct * 0.35,
         );
 
-        // Directional telegraph lines for Boss dash/beam/cross-laser windups
+        // Directional telegraph lines for Boss dash/beam/cross-laser/marionette-string/steel-flesh windups
         if (
           e.bossTelegraphKind === 'dash_lunge' ||
           e.bossTelegraphKind === 'bonesaw_dash' ||
           e.bossTelegraphKind === 'broadcast_beam' ||
-          e.bossTelegraphKind === 'cross_laser'
+          e.bossTelegraphKind === 'cross_laser' ||
+          e.bossTelegraphKind === 'marionette_lasers' ||
+          e.bossTelegraphKind === 'pendulum_sweep' ||
+          e.bossTelegraphKind === 'toybox_ambush' ||
+          e.bossTelegraphKind === 'seismic_leap' ||
+          e.bossTelegraphKind === 'psychonaut_teleport' ||
+          e.bossTelegraphKind === 'dragon_breath'
         ) {
           const ep = toScreen(e.x, e.y);
           ctx.setLineDash([8, 6]);
           ctx.lineWidth = 2.6;
           ctx.strokeStyle =
-            e.bossTelegraphKind === 'bonesaw_dash'
-              ? 'rgba(192, 132, 252, 0.82)'
-              : e.bossTelegraphKind === 'dash_lunge'
-                ? 'rgba(245, 158, 11, 0.85)'
-                : 'rgba(255, 77, 148, 0.88)';
-          if (e.bossTelegraphKind === 'cross_laser') {
-            const arms = e.isEnraged ? 6 : 4;
+            e.bossTelegraphKind === 'seismic_leap' || e.bossTelegraphKind === 'psychonaut_teleport'
+              ? 'rgba(74, 222, 128, 0.9)'
+              : e.bossTelegraphKind === 'dragon_breath'
+                ? 'rgba(239, 68, 68, 0.92)'
+                : e.bossTelegraphKind === 'bonesaw_dash' || e.bossTelegraphKind === 'marionette_lasers'
+                  ? 'rgba(192, 132, 252, 0.88)'
+                  : e.bossTelegraphKind === 'pendulum_sweep'
+                    ? 'rgba(132, 204, 22, 0.88)'
+                    : e.bossTelegraphKind === 'dash_lunge'
+                      ? 'rgba(245, 158, 11, 0.85)'
+                      : 'rgba(255, 77, 148, 0.88)';
+          if (
+            e.bossTelegraphKind === 'cross_laser' ||
+            e.bossTelegraphKind === 'marionette_lasers'
+          ) {
+            const arms =
+              e.bossTelegraphKind === 'marionette_lasers'
+                ? e.isEnraged
+                  ? 5
+                  : 3
+                : e.isEnraged
+                  ? 6
+                  : 4;
+            const beamLen = e.bossTelegraphKind === 'marionette_lasers' ? 12.0 : 11.2;
             for (let a = 0; a < arms; a += 1) {
               const ang = e.bossBeamAngle + (a / arms) * Math.PI * 2;
-              const end = toScreen(e.x + Math.cos(ang) * 11.2, e.y + Math.sin(ang) * 11.2);
+              const end = toScreen(e.x + Math.cos(ang) * beamLen, e.y + Math.sin(ang) * beamLen);
               ctx.beginPath();
               ctx.moveTo(ep.x, ep.y - 24);
               ctx.lineTo(end.x, end.y - 24);
               ctx.stroke();
             }
-          } else if (e.bossTelegraphKind === 'broadcast_beam') {
+          } else if (e.bossTelegraphKind === 'broadcast_beam' || e.bossTelegraphKind === 'dragon_breath') {
+            const beamLen = e.bossTelegraphKind === 'dragon_breath' ? 11.4 : 11.8;
             const end = toScreen(
-              e.x + Math.cos(e.bossBeamAngle) * 11.8,
-              e.y + Math.sin(e.bossBeamAngle) * 11.8,
+              e.x + Math.cos(e.bossBeamAngle) * beamLen,
+              e.y + Math.sin(e.bossBeamAngle) * beamLen,
             );
             ctx.beginPath();
             ctx.moveTo(ep.x, ep.y - 24);
@@ -7325,32 +8346,66 @@ export class GameSimulation {
         ctx.restore();
       }
 
-      // Active Boss Laser Beams (Feed King sweeping broadcast beam & Sovereign rotating cross-laser)
-      if (e.bossActiveTimer > 0 && (e.bossActiveKind === 'broadcast_beam' || e.bossActiveKind === 'cross_laser')) {
+      // Active Boss Laser Beams (Feed King broadcast beam, Sovereign cross-laser, Matriarch strings & Dragon Deep Within molten breath)
+      if (
+        e.bossActiveTimer > 0 &&
+        (e.bossActiveKind === 'broadcast_beam' ||
+          e.bossActiveKind === 'cross_laser' ||
+          e.bossActiveKind === 'marionette_lasers' ||
+          e.bossActiveKind === 'dragon_breath')
+      ) {
         const ep = toScreen(e.x, e.y);
-        const arms = e.bossActiveKind === 'cross_laser' ? (e.isEnraged ? 6 : 4) : 1;
-        const len = e.bossActiveKind === 'cross_laser' ? 11.2 : 11.8;
+        const isMarionette = e.bossActiveKind === 'marionette_lasers';
+        const isDragonBreath = e.bossActiveKind === 'dragon_breath';
+        const arms = isMarionette
+          ? e.isEnraged
+            ? 5
+            : 3
+          : e.bossActiveKind === 'cross_laser'
+            ? e.isEnraged
+              ? 6
+              : 4
+            : 1;
+        const len = isMarionette
+          ? 12.0
+          : isDragonBreath
+            ? 11.4
+            : e.bossActiveKind === 'cross_laser'
+              ? 11.2
+              : 11.8;
         ctx.save();
         ctx.lineCap = 'round';
         for (let a = 0; a < arms; a += 1) {
           const ang = e.bossBeamAngle + (a / arms) * Math.PI * 2;
           const end = toScreen(e.x + Math.cos(ang) * len, e.y + Math.sin(ang) * len);
-          ctx.strokeStyle = e.bossActiveKind === 'cross_laser' ? 'rgba(255, 77, 148, 0.34)' : 'rgba(225, 29, 72, 0.38)';
-          ctx.lineWidth = 18;
+          ctx.strokeStyle = isDragonBreath
+            ? 'rgba(239, 68, 68, 0.44)'
+            : isMarionette
+              ? 'rgba(168, 85, 247, 0.4)'
+              : e.bossActiveKind === 'cross_laser'
+                ? 'rgba(255, 77, 148, 0.34)'
+                : 'rgba(225, 29, 72, 0.38)';
+          ctx.lineWidth = isDragonBreath ? 26 : isMarionette ? 15 : 18;
           ctx.beginPath();
           ctx.moveTo(ep.x, ep.y - 24);
           ctx.lineTo(end.x, end.y - 24);
           ctx.stroke();
 
-          ctx.strokeStyle = e.bossActiveKind === 'cross_laser' ? '#FF4D94' : '#E11D48';
-          ctx.lineWidth = 7.5;
+          ctx.strokeStyle = isDragonBreath
+            ? '#F97316'
+            : isMarionette
+              ? '#A855F7'
+              : e.bossActiveKind === 'cross_laser'
+                ? '#FF4D94'
+                : '#E11D48';
+          ctx.lineWidth = isDragonBreath ? 12 : isMarionette ? 6 : 7.5;
           ctx.beginPath();
           ctx.moveTo(ep.x, ep.y - 24);
           ctx.lineTo(end.x, end.y - 24);
           ctx.stroke();
 
-          ctx.strokeStyle = '#FFF1F2';
-          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = isDragonBreath ? '#4ADE80' : isMarionette ? '#F5D0FE' : '#FFF1F2';
+          ctx.lineWidth = isDragonBreath ? 3.5 : 2.4;
           ctx.beginPath();
           ctx.moveTo(ep.x, ep.y - 24);
           ctx.lineTo(end.x, end.y - 24);
@@ -7416,44 +8471,45 @@ export class GameSimulation {
     }
     const drawList: DrawEntry[] = [];
 
-    // Y-Sorted Standalone 2.5D Architectural Objects (Walls, Nurses' Desk, Stretcher, Stone Well, Ruin Pillars)
-    const heroPt = { x: this.px, y: this.py };
-    for (const lob of this.levelObstacles) {
-      if (lob.role === 'pit' || lob.visualHidden) continue;
-      const padX = Math.max(lob.halfW, lob.radius ?? 0) + 4.5;
-      const padY = Math.max(lob.halfH, lob.radius ?? 0) + 4.5;
-      if (
-        lob.x + padX < camTargetX - halfViewWorldW ||
-        lob.x - padX > camTargetX + halfViewWorldW ||
-        lob.y + padY < camTargetY - halfViewWorldH ||
-        lob.y - padY > camTargetY + halfViewWorldH + lob.heightUnits + 2.5
-      ) {
-        continue;
+    // Y-Sorted Standalone 2.5D Architectural Objects & Decorative Props (ONLY in 2D fallback mode — 3D WebGL renders them natively with #09090D ink outlines!)
+    if (!drew3D) {
+      const heroPt = { x: this.px, y: this.py };
+      for (const lob of this.levelObstacles) {
+        if (lob.role === 'pit' || lob.visualHidden) continue;
+        const padX = Math.max(lob.halfW, lob.radius ?? 0) + 4.5;
+        const padY = Math.max(lob.halfH, lob.radius ?? 0) + 4.5;
+        if (
+          lob.x + padX < camTargetX - halfViewWorldW ||
+          lob.x - padX > camTargetX + halfViewWorldW ||
+          lob.y + padY < camTargetY - halfViewWorldH ||
+          lob.y - padY > camTargetY + halfViewWorldH + lob.heightUnits + 2.5
+        ) {
+          continue;
+        }
+        drawList.push({
+          y: getStandaloneObjectDepthY(lob),
+          draw: () => {
+            drawPaintedDepthObstacle(ctx, lob, toScreen, worldPx, heroPt, this.simTime);
+          },
+        });
       }
-      drawList.push({
-        y: getStandaloneObjectDepthY(lob),
-        draw: () => {
-          drawPaintedDepthObstacle(ctx, lob, toScreen, worldPx, heroPt, this.simTime);
-        },
-      });
-    }
 
-    // Y-Sorted Standing Decorative Props (Burning Braziers, Ambulance Barriers, IV Carts, Belfry Arcades, SW Gothic Arch, Breach Walls)
-    for (const dProp of getDecorativeDepthProps(this.currentLayout)) {
-      if (
-        dProp.x + 8.5 < camTargetX - halfViewWorldW ||
-        dProp.x - 8.5 > camTargetX + halfViewWorldW ||
-        dProp.y + 6.5 < camTargetY - halfViewWorldH ||
-        dProp.y - 8.5 > camTargetY + halfViewWorldH
-      ) {
-        continue;
+      for (const dProp of getDecorativeDepthProps(this.currentLayout)) {
+        if (
+          dProp.x + 8.5 < camTargetX - halfViewWorldW ||
+          dProp.x - 8.5 > camTargetX + halfViewWorldW ||
+          dProp.y + 6.5 < camTargetY - halfViewWorldH ||
+          dProp.y - 8.5 > camTargetY + halfViewWorldH
+        ) {
+          continue;
+        }
+        drawList.push({
+          y: dProp.y,
+          draw: () => {
+            drawDecorativeDepthProp(ctx, dProp, toScreen, worldPx, heroPt, this.simTime);
+          },
+        });
       }
-      drawList.push({
-        y: dProp.y,
-        draw: () => {
-          drawDecorativeDepthProp(ctx, dProp, toScreen, worldPx, heroPt, this.simTime);
-        },
-      });
     }
 
     const equippedHeroSkin = this.getEquippedHeroSkinKey();
@@ -7551,8 +8607,12 @@ export class GameSimulation {
           const scaledVis = e.visualSize * (worldPx / 38);
 
           ctx.save();
-          // Directional 2.5D cast shadow + contact AO grounding the unit
+          // Grounded heavy-ink #09090D contact shadow + directional cast AO
           const shadR = scaledVis * 0.42;
+          ctx.fillStyle = 'rgba(9, 9, 13, 0.72)';
+          ctx.beginPath();
+          ctx.ellipse(sp.x, sp.y + 3, shadR * 0.86, shadR * 0.36, 0, 0, Math.PI * 2);
+          ctx.fill();
           this.drawRadialStamp(
             ctx,
             enemyShadowStamp,
@@ -7562,19 +8622,32 @@ export class GameSimulation {
             shadR * 0.42,
             0.52,
           );
-          this.drawRadialStamp(ctx, enemyShadowStamp, sp.x, sp.y + 3, shadR, shadR * 0.48, 1);
 
           if (e.isBoss) {
-            const bRad = scaledVis * (0.56 + beatWave * 0.05);
+            const bossPack = getBiomeRenderPack(activeTrackId);
+            const bRad = scaledVis * (0.58 + beatWave * 0.05);
+            const bossBiomeRim = this.getRadialStamp(
+              `boss_rim_${activeTrackId}`,
+              `${bossPack.accentGlowColor}44`,
+              `${bossPack.glitchAccentColor}18`,
+              'rgba(0, 0, 0, 0)',
+            );
             this.drawRadialStamp(
               ctx,
-              e.isEnraged ? bossEnragedStamp : bossNormalStamp,
+              e.isEnraged ? bossEnragedStamp : bossBiomeRim ?? bossNormalStamp,
               sp.x,
               sp.y + 3,
               bRad,
               bRad * 0.5,
               1,
             );
+            ctx.strokeStyle = e.isEnraged ? '#FF4D94' : bossPack.accentGlowColor;
+            ctx.lineWidth = 1.6;
+            ctx.globalAlpha = 0.45 + beatWave * 0.25;
+            ctx.beginPath();
+            ctx.ellipse(sp.x, sp.y + 3, shadR * 1.12, shadR * 0.48, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
           }
 
           const gothicEnemySprite = getGothicUnitSprite(e.archetype as GothicUnitKey, biomeTheme);
@@ -7654,8 +8727,12 @@ export class GameSimulation {
         const heroDrawH = Math.round(worldPx * 1.9);
 
         ctx.save();
-        // Directional 2.5D cast shadow + contact AO grounding the hero
+        // Grounded heavy-ink #09090D contact shadow + directional cast AO under Hero
         const shadRad = Math.round(23 * scaleRatio);
+        ctx.fillStyle = 'rgba(9, 9, 13, 0.78)';
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y + 3, shadRad * 0.88, shadRad * 0.38, 0, 0, Math.PI * 2);
+        ctx.fill();
         this.drawRadialStamp(
           ctx,
           enemyShadowStamp,
@@ -7665,7 +8742,6 @@ export class GameSimulation {
           shadRad * 0.44,
           0.55,
         );
-        this.drawRadialStamp(ctx, enemyShadowStamp, sp.x, sp.y + 3, shadRad, shadRad * 0.5, 1);
 
         // Cached Obsidian Ward glow if Aegis Siphon shield is active
         if (this.obsidianWard > 1) {
@@ -7691,12 +8767,13 @@ export class GameSimulation {
 
         const heroSkinDef = getSkinById(this.profile.equippedHeroSkin);
         const hasCustomHeroSkin = Boolean(heroSkinDef && heroSkinDef.id !== 'hero_default');
+        const heroPack = getBiomeRenderPack(activeTrackId);
 
-        // Cached beat-synced hero footing luminance (accented by equipped cosmetic skin when active)
-        const footRad = 22 * scaleRatio * (1 + beatWave * 0.06);
+        // Cached beat-synced biome rim-light + hero footing luminance
+        const footRad = 23 * scaleRatio * (1 + beatWave * 0.06);
         const footStamp =
           this.crimsonOverdriveTimer > 0
-            ? this.getRadialStamp('hero_foot_crimson', 'rgba(244, 63, 94, 0.26)', 'rgba(244, 63, 94, 0.09)', 'rgba(244, 63, 94, 0)')
+            ? this.getRadialStamp('hero_foot_crimson', 'rgba(244, 63, 94, 0.28)', 'rgba(244, 63, 94, 0.09)', 'rgba(244, 63, 94, 0)')
             : hasCustomHeroSkin && heroSkinDef
               ? this.getRadialStamp(
                   `hero_foot_skin_${heroSkinDef.id}`,
@@ -7704,8 +8781,20 @@ export class GameSimulation {
                   `${heroSkinDef.accentHex}18`,
                   `${heroSkinDef.accentHex}00`,
                 )
-              : this.getRadialStamp('hero_foot_violet', 'rgba(168, 85, 247, 0.24)', 'rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0)');
+              : this.getRadialStamp(
+                  `hero_foot_biome_${activeTrackId}`,
+                  `${heroPack.accentGlowColor}38`,
+                  `${heroPack.glitchAccentColor}14`,
+                  'rgba(0, 0, 0, 0)',
+                );
         this.drawRadialStamp(ctx, footStamp, sp.x, sp.y + 3, footRad, footRad * 0.5, 1);
+        ctx.strokeStyle = hasCustomHeroSkin && heroSkinDef ? heroSkinDef.accentHex : heroPack.accentGlowColor;
+        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = 0.42 + beatWave * 0.18;
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y + 3, shadRad * 0.94, shadRad * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
 
         const gothicHeroSprite = getGothicUnitSprite(equippedHeroSkin, biomeTheme);
         if (gothicHeroSprite) {
@@ -7843,22 +8932,10 @@ export class GameSimulation {
 
     // Foreground stone archway lintels & south merlon parapet rectangles removed for pure jagged-edge aesthetic!
 
-    // 10. SANCTUARY-STYLE ATMOSPHERIC VIGNETTE & SIGNAL PINGS (keeps full surrounding landscape visible!)
+    // 10. DATA-DRIVEN DARKEST DUNGEON HEAVY-INK VIGNETTE & SIGNAL PINGS
     const heroScreen = toScreen(this.px, this.py);
     ctx.save();
-    const vig = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.5,
-      Math.min(width, height) * 0.36,
-      width * 0.5,
-      height * 0.5,
-      Math.max(width, height) * 0.78,
-    );
-    vig.addColorStop(0, 'rgba(4, 3, 8, 0)');
-    vig.addColorStop(0.72, 'rgba(4, 3, 8, 0.16)');
-    vig.addColorStop(1, 'rgba(4, 3, 8, 0.42)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, width, height);
+    drawBiomeInkVignette(ctx, activeTrackId, width, height);
 
     // Directional Signal Ping Chevrons for nearby Vault Chests, Shrines, Halfway Portal, and Bosses in the fog
     const pingTargets: Array<{ x: number; y: number; color: string; label: string }> = [];

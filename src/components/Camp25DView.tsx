@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, MessageSquare, X } from 'lucide-react';
+import { Home, Lock, MessageSquare, X } from 'lucide-react';
 import {
   BackpackItemInstance,
   BatchClaimCategory,
@@ -64,6 +64,7 @@ interface Camp25DViewProps {
   onClaimAllRewards: (category: BatchClaimCategory) => BatchClaimSummary;
   onUnequipAll: () => void;
   onLaunchRun: () => void;
+  onReturnTitle?: () => void;
   onPlayMergeSfx: () => void;
 }
 
@@ -273,6 +274,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   onClaimAllRewards,
   onUnequipAll,
   onLaunchRun,
+  onReturnTitle,
   onPlayMergeSfx,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1455,16 +1457,16 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         className="absolute inset-0 h-full w-full touch-none"
       />
 
-      {/* COMPACT PORTRAIT TOP SANCTUARY CREST BAR */}
-      <div className="pointer-events-none fixed left-0 right-0 top-0 z-20 flex items-start justify-between gap-2 p-2.5 pt-safe">
+      {/* GRAPHIC-NOVEL TOP SANCTUARY CREST BAR (ANDROID PORTRAIT) */}
+      <div className="pointer-events-none fixed left-0 right-0 top-0 z-20 flex w-full items-start justify-between gap-2 p-2.5 pt-safe">
         <button
           type="button"
           onClick={() => setOpenSheetTab('character')}
-          className="stone-panel pointer-events-auto flex min-w-0 items-center gap-2.5 px-2.5 py-1.5 text-left transition-transform hover:brightness-110 cursor-pointer"
+          className="ink-panel pointer-events-auto flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer"
         >
           <div
-            className="hud-octagon flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden bg-[#0B0A12]"
-            style={{ boxShadow: '0 0 16px rgba(168, 85, 247, 0.34), inset 0 0 8px rgba(7,6,12,0.85)' }}
+            className="hud-octagon flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden border-[2px] border-[#09090D] bg-[#0B0A12]"
+            style={{ boxShadow: '0 0 14px rgba(168, 85, 247, 0.32)' }}
           >
             {heroHudPortraitUrl ? (
               <img
@@ -1478,85 +1480,87 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
             )}
           </div>
           <div className="min-w-0">
-            <h1 className="font-glitch truncate text-sm leading-none text-[#F3E8FF]">
+            <h1 className="font-glitch truncate text-sm leading-none text-[#FAF4EA]">
               GLITCHBORN
             </h1>
-            <div className="mt-1 flex items-center gap-1.5 font-mono-num text-[10px] text-[#B8AED6]">
+            <div className="mt-1 flex items-center gap-1.5 font-mono-num text-[10px] text-[#C8BADF]">
               <span className="font-bold text-[#4ADE80]">LV {profile.overallLevel}</span>
-              <span>·</span>
+              <span className="text-white/25">·</span>
               <span>
                 <strong className="text-[#C084FC]">{profile.skillPoints}</strong> SP
               </span>
-              <span>·</span>
+              <span className="text-white/25">·</span>
               <span>
                 <strong className="text-[#F59E0B]">{shards}</strong> Sh
               </span>
             </div>
             <div className="mt-1 flex items-center gap-1.5">
-              <div className="h-1 w-24 overflow-hidden rounded-full bg-[#090712]">
+              <div className="h-1.5 w-20 overflow-hidden border border-[#09090D] bg-[#07050C]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#4ADE80] via-[#A855F7] to-[#38BDF8]"
+                  className="h-full bg-gradient-to-r from-[#4ADE80] via-[#A855F7] to-[#38BDF8]"
                   style={{ width: `${overallXpPct}%` }}
                 />
               </div>
-              <span className="font-mono-num text-[9px] text-[#9B95B0]">
+              <span className="font-mono-num text-[9px] text-[#A99AC2]">
                 {profile.overallXp}/{xpToNext}
               </span>
             </div>
           </div>
         </button>
 
-        {/* Right: Sculpted Runic Medallions for Crew Dialogue, Bounties & Camp Options + VHS Deck Stamp */}
-        <div className="pointer-events-none flex shrink-0 flex-col items-end gap-1">
-          <div className="pointer-events-auto flex items-center gap-1.5">
+        {/* Right: Title Menu, Camp Crew, Bounties & Sanctuary Options */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+          {onReturnTitle && (
             <button
               type="button"
-              onClick={() => openNpcDialogue('lager_bot')}
-              aria-label="Talk to Camp Crew"
-              className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
+              onClick={onReturnTitle}
+              aria-label="Return to Title Screen"
+              title="Title Screen"
+              className="ink-btn-secondary flex h-10 w-10 items-center justify-center text-[#EFE6F9] cursor-pointer"
             >
-              <GothicEmblem kind="crew" size={22} />
+              <Home className="h-4 w-4 text-[#E5B869]" />
             </button>
-            <button
-              type="button"
-              onClick={() => tryOpenSheetTab('bounties')}
-              aria-label="Sanctuary Bounties"
-              className={`gothic-medallion-btn relative flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer ${
-                bountiesUnlocked ? '' : 'opacity-55 saturate-50'
-              }`}
-            >
-              <GothicEmblem kind="bounty" size={22} />
-              {bountiesUnlocked ? (
-                unclaimedBounties > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4ADE80] px-1 font-mono-num text-[9px] font-extrabold text-[#050408] shadow-[0_0_8px_rgba(74,222,128,0.65)]">
-                    {unclaimedBounties}
-                  </span>
-                )
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#130E22]/95 text-[#A99BC4] ring-1 ring-white/20"
-                >
-                  <Lock className="h-2.5 w-2.5" />
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSettings(true)}
-              aria-label="Sanctuary Options"
-              className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
-            >
-              <GothicEmblem kind="options" size={22} />
-            </button>
-          </div>
-
-          {vhsFxMode !== 'off' && (
-            <div className="vhs-osd-font flex items-center gap-1.5 rounded-md bg-[#090712]/78 px-2 py-0.5 font-mono-num text-[9px] font-bold tracking-[0.14em] text-[#D8B4FE]/90 shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80] shadow-[0_0_6px_#4ADE80]" />
-              <span>CH-00 // SANCTUARY DECK</span>
-            </div>
           )}
+          <button
+            type="button"
+            onClick={() => openNpcDialogue('lager_bot')}
+            aria-label="Talk to Camp Crew"
+            className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
+          >
+            <GothicEmblem kind="crew" size={22} />
+          </button>
+          <button
+            type="button"
+            onClick={() => tryOpenSheetTab('bounties')}
+            aria-label="Sanctuary Bounties"
+            className={`gothic-medallion-btn relative flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer ${
+              bountiesUnlocked ? '' : 'opacity-55 saturate-50'
+            }`}
+          >
+            <GothicEmblem kind="bounty" size={22} />
+            {bountiesUnlocked ? (
+              unclaimedBounties > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#09090D] bg-[#4ADE80] px-1 font-mono-num text-[9px] font-extrabold text-[#050408]">
+                  {unclaimedBounties}
+                </span>
+              )
+            ) : (
+              <span
+                aria-hidden="true"
+                className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#130E22]/95 text-[#A99BC4] ring-1 ring-white/20"
+              >
+                <Lock className="h-2.5 w-2.5" />
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            aria-label="Sanctuary Options"
+            className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
+          >
+            <GothicEmblem kind="options" size={22} />
+          </button>
         </div>
       </div>
 
@@ -1677,7 +1681,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           </div>
         )}
 
-        <div className="stone-panel pointer-events-auto flex w-full flex-col gap-1.5 p-1.5">
+        <div className="ink-panel pointer-events-auto flex w-full max-w-lg flex-col gap-1.5 p-2">
           <div className="grid grid-cols-5 gap-1.5">
             {dockButtons.map((btn) => {
               const isNear = nearbyStation?.id === btn.id && btn.unlocked;
@@ -1701,7 +1705,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
                   </span>
                   {btn.unlocked && btn.badge && btn.badge > 0 && (
                     <span
-                      className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono-num text-[9px] font-extrabold text-[#050408]"
+                      className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#09090D] px-1 font-mono-num text-[9px] font-extrabold text-[#050408]"
                       style={{
                         backgroundColor: btn.badgeBg ?? '#F59E0B',
                         boxShadow: `0 0 10px ${btn.badgeGlow ?? 'rgba(245,158,11,0.68)'}`,
@@ -1726,27 +1730,17 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           <button
             type="button"
             onClick={onLaunchRun}
-            className={`stone-button-acid relative flex min-h-[46px] w-full items-center justify-center gap-2 px-3.5 font-display text-xs font-extrabold tracking-wider text-white cursor-pointer ${
-              isColdOpen
-                ? 'ring-2 ring-[#4ADE80]/80 shadow-[0_0_24px_rgba(74,222,128,0.48)]'
-                : ''
-            }`}
+            className="ink-btn-primary relative flex min-h-[46px] w-full items-center justify-center gap-2 px-4 font-display text-xs font-extrabold tracking-wider text-white cursor-pointer"
           >
-            {isColdOpen && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-[inherit] border border-[#86EFAC]/80 animate-pulse"
-              />
-            )}
             <GothicEmblem kind="portal" size={22} active />
             {isColdOpen ? (
-              <span className="truncate tracking-wider text-[#F0FDF4]">
-                TAPE 01: FEED KING — TRAINING RUN
+              <span className="truncate tracking-wider text-[#FAF4EA]">
+                TAPE 01 · FEED KING — TRAINING RUN
               </span>
             ) : (
-              <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <span className="flex min-w-0 items-center gap-2 truncate">
                 <span
-                  className="vhs-osd-font shrink-0 rounded bg-[#07050D]/75 px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold tracking-wider"
+                  className="shrink-0 border border-[#09090D] bg-[#07050D]/90 px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold tracking-wider"
                   style={{ color: activeEpisode.vhsProfile.cassetteAccent }}
                 >
                   {activeTapeCode}
@@ -1754,7 +1748,9 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
                 <span className="truncate">
                   {activeTrack.displayName.toUpperCase()}
                   {effectiveRiskTier > 0 ? ` · Risk ${effectiveRiskTier}` : ''}
-                  {activeContractCount > 0 ? ` · ${activeContractCount} Seal${activeContractCount > 1 ? 's' : ''}` : ''}
+                  {activeContractCount > 0
+                    ? ` · ${activeContractCount} Seal${activeContractCount > 1 ? 's' : ''}`
+                    : ''}
                 </span>
               </span>
             )}

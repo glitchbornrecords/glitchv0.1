@@ -62,7 +62,21 @@ export type EnemyArchetype =
   | 'FluorescentShade'
   | 'CodeBlackMiniBoss'
   | 'WaitingRoomReaperBoss'
-  | 'ShatteredHeartMonsterBoss';
+  | 'ShatteredHeartMonsterBoss'
+  | 'PorcelainStalker'
+  | 'WindUpSoldier'
+  | 'JackInBoxMimic'
+  | 'StitchedPlushHorror'
+  | 'ClockworkMatronMiniBoss'
+  | 'PorcelainMatriarchBoss'
+  | 'GrandDollhouseMawEncoreBoss'
+  | 'CyberLabMonkey'
+  | 'SuitEnforcerApe'
+  | 'PsychonautScout'
+  | 'EmberCircuitDrake'
+  | 'SuitedSilverbackMiniBoss'
+  | 'DaBrigPsychonautBoss'
+  | 'DragonDeepWithinEncoreBoss';
 
 export type MythicPowerId =
   | 'PrismFracture'      // GlitchBolt: bolts split into 3 ricocheting shards on hit
@@ -571,6 +585,7 @@ export interface HudSnapshot {
   tapeCode?: string;
   channelLabel?: string;
   isTrainingRun?: boolean;
+  trainingStepId?: 'move' | 'combat_mp' | 'boost_beat' | 'extract';
   trainingPromptTitle?: string;
   trainingPromptBody?: string;
   minimap: {

@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, ChevronRight, FastForward, Sparkles, Unlock } from 'lucide-react';
+import { ChevronRight, FastForward, Unlock } from 'lucide-react';
+import comicTutWakeupUrl from '../assets/images/comic_tut_wakeup_1796334965634.jpg';
+import comicTutMoveUrl from '../assets/images/comic_tut_move_1796334958467.jpg';
+import comicTutCombatUrl from '../assets/images/comic_tut_combat_1796334959807.jpg';
+import comicTutBoostUrl from '../assets/images/comic_tut_boost_1796334962546.jpg';
+import satchelArtUrl from '../assets/images/diegetic_leather_satchel_1796033330087.jpg';
+import lexiconArtUrl from '../assets/images/glitch_lexicon_book_1795995515722.jpg';
+import forgeArtUrl from '../assets/images/diegetic_forge_anvil_1796033332622.jpg';
 import lilbotPortraitUrl from '../assets/images/gl_little_bot_canon_1796237940373.jpg';
 import {
   ALL_SANCTUARY_FEATURES,
@@ -14,6 +21,16 @@ export interface LilbotDialogueOverlayProps {
   vhsFxMode?: VhsFxMode;
 }
 
+const BEAT_COMIC_ART: Record<string, string> = {
+  wakeup_intro: comicTutWakeupUrl,
+  dead_signal_husk: comicTutMoveUrl,
+  memory_tape_01: comicTutCombatUrl,
+  memory_tape_02: comicTutBoostUrl,
+  unlock_satchel_stars: satchelArtUrl,
+  unlock_lexicon_bounties: lexiconArtUrl,
+  unlock_forge_portal: forgeArtUrl,
+};
+
 export const LilbotDialogueOverlay: React.FC<LilbotDialogueOverlayProps> = ({
   open,
   onUnlockFeatures,
@@ -21,7 +38,7 @@ export const LilbotDialogueOverlay: React.FC<LilbotDialogueOverlayProps> = ({
   vhsFxMode = 'full',
 }) => {
   const [beatIndex, setBeatIndex] = useState(0);
-  const [portraitFailed, setPortraitFailed] = useState(false);
+  const [panelFailed, setPanelFailed] = useState(false);
   const unlockedBeatIdsRef = useRef<Set<string>>(new Set());
 
   const totalBeats = LILBOT_WAKEUP_BEATS.length;
@@ -29,15 +46,18 @@ export const LilbotDialogueOverlay: React.FC<LilbotDialogueOverlayProps> = ({
   const currentBeat = LILBOT_WAKEUP_BEATS[clampedIndex];
   const isFinalBeat = clampedIndex >= totalBeats - 1;
 
-  // Reset state cleanly whenever the overlay opens
   useEffect(() => {
     if (open) {
       setBeatIndex(0);
+      setPanelFailed(false);
       unlockedBeatIdsRef.current.clear();
     }
   }, [open]);
 
-  // Trigger feature unlock callback once per beat when landing on a beat with unlocks
+  useEffect(() => {
+    setPanelFailed(false);
+  }, [clampedIndex]);
+
   useEffect(() => {
     if (!open || !currentBeat) return;
     if (
@@ -66,54 +86,47 @@ export const LilbotDialogueOverlay: React.FC<LilbotDialogueOverlayProps> = ({
   };
 
   const showScanlines = vhsFxMode !== 'off';
-  const showPulse = vhsFxMode === 'full';
+  const panelArtUrl = BEAT_COMIC_ART[currentBeat.id] ?? comicTutWakeupUrl;
+  const captionLabel = currentBeat.channelTag.replace(/^[A-Z0-9-]+\s*\/\/\s*/i, '');
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#040308]/86 p-3 pb-5 sm:items-center sm:p-5"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#040308]/88 p-3 pb-4 sm:items-center sm:p-5"
       role="dialog"
       aria-modal="true"
-      aria-label="Lilbot Wake-Up Signal"
+      aria-label="Lilbot Wake-Up Comic"
     >
-      {/* Subtle full-screen VHS scanline layer when enabled */}
       {showScanlines && (
         <div
           className="vhs-scanlines fixed inset-0 z-0"
-          style={{ opacity: vhsFxMode === 'reduced' ? 0.45 : 0.9 }}
+          style={{ opacity: vhsFxMode === 'reduced' ? 0.38 : 0.78 }}
           aria-hidden="true"
         />
       )}
 
-      {/* Main Grim Ink-Comic × Cursed VHS Dialogue Panel */}
       <div
-        className="relative z-10 w-full max-w-[430px] overflow-hidden rounded-2xl border border-[#C084FC]/40"
+        className="relative z-10 w-full max-w-[460px] border-[3.5px] border-[#09090D] bg-[#161124] p-2.5 sm:p-3"
         style={{
-          background:
-            'radial-gradient(ellipse at 18% 0%, rgba(168, 85, 247, 0.24), transparent 62%), radial-gradient(ellipse at 92% 100%, rgba(245, 158, 11, 0.16), transparent 58%), linear-gradient(180deg, rgba(20, 15, 34, 0.97) 0%, rgba(9, 7, 17, 0.99) 100%)',
-          boxShadow:
-            '0 22px 56px rgba(0, 0, 0, 0.88), 0 0 36px rgba(168, 85, 247, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+          boxShadow: '8px 8px 0 #09090D, 0 0 42px rgba(179, 71, 255, 0.28)',
+          backgroundImage:
+            'radial-gradient(rgba(245, 238, 219, 0.08) 1px, transparent 1px)',
+          backgroundSize: '7px 7px',
         }}
       >
-        {/* Top VHS OSD Header Bar */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#0A0814]/90 px-3.5 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full bg-[#F43F5E] shadow-[0_0_8px_rgba(244,63,94,0.85)] ${
-                showPulse ? 'vhs-rec-dot' : ''
-              }`}
-            />
-            <span className="vhs-osd-font truncate text-[10px] font-bold text-[#E9D5FF]">
-              CH-00 // LILBOT WAKE-UP SIGNAL
+        <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+          <div className="inline-flex min-w-0 -rotate-[0.6deg] items-center border-[2px] border-[#09090D] bg-[#FDE047] px-2 py-0.5 shadow-[2.5px_2.5px_0_#09090D]">
+            <span className="truncate font-display text-[10px] font-black uppercase tracking-wider text-[#09090D]">
+              {captionLabel}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-2.5">
-            <span className="vhs-osd-font rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24]">
-              {clampedIndex + 1} / {totalBeats}
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="font-mono-num text-[11px] font-extrabold text-[#E9D5FF]">
+              Panel {clampedIndex + 1} / {totalBeats}
             </span>
             <button
               type="button"
               onClick={handleSkip}
-              className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#A99BC4] transition-colors hover:bg-white/10 hover:text-[#F5EFFF]"
+              className="inline-flex cursor-pointer items-center gap-1 border-[2px] border-[#09090D] bg-[#251D3A] px-2 py-0.5 text-[11px] font-bold text-[#E9D5FF] shadow-[2px_2px_0_#09090D] transition-colors hover:bg-[#352A54] whitespace-nowrap shrink-0"
             >
               <FastForward className="h-3 w-3" />
               <span>Skip</span>
@@ -121,121 +134,102 @@ export const LilbotDialogueOverlay: React.FC<LilbotDialogueOverlayProps> = ({
           </div>
         </div>
 
-        {/* Body: Portrait Badge + Dialogue */}
-        <div className="p-4 sm:p-5">
-          <div className="flex items-start gap-3.5">
-            {/* Ornate Dark-Comic Octagonal/Circular Portrait Badge */}
-            <div className="relative shrink-0">
-              <div
-                className="relative h-[78px] w-[78px] overflow-hidden p-[2.5px] sm:h-[86px] sm:w-[86px]"
-                style={{
-                  clipPath:
-                    'polygon(22% 0%, 78% 0%, 100% 22%, 100% 78%, 78% 100%, 22% 100%, 0% 78%, 0% 22%)',
-                  background:
-                    'linear-gradient(135deg, #FBBF24 0%, #C084FC 52%, #7E22CE 100%)',
-                  boxShadow: '0 0 22px rgba(168, 85, 247, 0.45)',
-                }}
-              >
-                <div
-                  className="flex h-full w-full items-center justify-center overflow-hidden bg-[#120D20]"
-                  style={{
-                    clipPath:
-                      'polygon(22% 0%, 78% 0%, 100% 22%, 100% 78%, 78% 100%, 22% 100%, 0% 78%, 0% 22%)',
-                  }}
-                >
-                  {!portraitFailed ? (
-                    <img
-                      src={lilbotPortraitUrl}
-                      alt="Lilbot portrait"
-                      className="h-full w-full object-cover object-top"
-                      onError={() => setPortraitFailed(true)}
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-[#D8B4FE]">
-                      <Bot className="h-8 w-8" />
-                      <span className="vhs-osd-font mt-0.5 text-[9px] font-bold">
-                        LILBOT
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="vhs-osd-font -mt-2 text-center">
-                <span className="inline-block rounded-full border border-[#FBBF24]/50 bg-[#140E24] px-2 py-0.5 text-[9px] font-bold text-[#FDE68A] shadow-md">
-                  {currentBeat.speaker}
-                </span>
-              </div>
-            </div>
-
-            {/* Dialogue Copy */}
-            <div className="min-w-0 flex-1">
-              <div className="vhs-osd-font mb-1.5 text-[10px] font-semibold text-[#C084FC]">
-                {currentBeat.channelTag}
-              </div>
-              <p className="text-[15px] font-semibold leading-snug text-[#F8F3FF] sm:text-base">
-                “{currentBeat.text}”
-              </p>
-            </div>
-          </div>
-
-          {/* Glowing Purple / Amber SYSTEM UNLOCKED Badge */}
-          {currentBeat.unlockBanner && (
-            <div
-              className="mt-4 flex items-center gap-2.5 rounded-xl border border-[#FBBF24]/50 px-3 py-2.5"
-              style={{
-                background:
-                  'linear-gradient(90deg, rgba(168, 85, 247, 0.28) 0%, rgba(245, 158, 11, 0.24) 100%)',
-                boxShadow:
-                  '0 0 20px rgba(168, 85, 247, 0.25), inset 0 1px 0 rgba(254, 243, 199, 0.25)',
-              }}
-            >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F59E0B]/20 text-[#FDE68A]">
-                <Unlock className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="vhs-osd-font flex items-center gap-1 text-[9px] font-bold text-[#FDE68A]">
-                  <Sparkles className="h-3 w-3 shrink-0" />
-                  <span>SYSTEM UNLOCKED</span>
-                </div>
-                <div className="font-display truncate text-xs font-bold tracking-wide text-[#FFFBEB] sm:text-[13px]">
-                  {currentBeat.unlockBanner}
-                </div>
-              </div>
+        <div className="relative aspect-[16/9] w-full overflow-hidden border-[3px] border-[#09090D] bg-[#0B0814] shadow-[inset_0_0_0_1px_rgba(245,238,219,0.12)]">
+          {!panelFailed ? (
+            <img
+              src={panelArtUrl}
+              alt={captionLabel}
+              referrerPolicy="no-referrer"
+              onError={() => setPanelFailed(true)}
+              className="h-full w-full object-cover object-center contrast-105"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-[#120D20] text-[#D8B4FE]">
+              <img
+                src={lilbotPortraitUrl}
+                alt="Lilbot"
+                referrerPolicy="no-referrer"
+                className="h-32 w-32 object-contain"
+              />
             </div>
           )}
 
-          {/* Progress Dots + Action Button */}
-          <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3.5">
-            <div className="flex items-center gap-1.5" aria-hidden="true">
-              {LILBOT_WAKEUP_BEATS.map((beat, idx) => (
-                <span
-                  key={beat.id}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === clampedIndex
-                      ? 'w-5 bg-[#FBBF24] shadow-[0_0_8px_rgba(251,191,36,0.75)]'
-                      : idx < clampedIndex
-                        ? 'w-2 bg-[#A855F7]'
-                        : 'w-2 bg-white/20'
-                  }`}
-                />
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleNext}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#FBBF24]/60 px-4 py-2 font-display text-xs font-bold tracking-wider text-[#FFFBEB] transition-transform active:scale-95 sm:text-sm"
-              style={{
-                background:
-                  'linear-gradient(135deg, rgba(147, 51, 234, 0.92) 0%, rgba(217, 119, 6, 0.92) 100%)',
-                boxShadow:
-                  '0 6px 20px rgba(147, 51, 234, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28)',
-              }}
-            >
-              <span>{isFinalBeat ? 'ENTER SANCTUARY' : 'NEXT ▶'}</span>
-              {isFinalBeat && <ChevronRight className="h-4 w-4" />}
-            </button>
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(9,9,13,0.12) 0%, transparent 38%, rgba(9,9,13,0.52) 100%)',
+            }}
+            aria-hidden="true"
+          />
+          <div className="absolute bottom-2 left-2 flex items-center gap-1.5 border-[2px] border-[#09090D] bg-[#22E5FF] px-2 py-0.5 shadow-[3px_3px_0_#09090D]">
+            <span className="font-display text-[10px] font-black uppercase tracking-wider text-[#09090D]">
+              {currentBeat.speaker}
+            </span>
           </div>
+        </div>
+
+        <div className="relative mt-3 border-[2.5px] border-[#09090D] bg-[#F5EEDB] px-3.5 py-3 shadow-[4px_4px_0_#09090D]">
+          <svg
+            viewBox="0 0 28 18"
+            className="pointer-events-none absolute -top-[16px] left-12 h-[18px] w-[28px]"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 18 C8 10 11 5 10 1 C15 6 20 11 24 18 Z"
+              fill="#F5EEDB"
+              stroke="#09090D"
+              strokeWidth="2.8"
+              strokeLinejoin="round"
+            />
+            <rect x="4" y="15" width="20" height="4" fill="#F5EEDB" />
+          </svg>
+
+          <p className="text-[14px] font-extrabold leading-snug text-[#110D1B] sm:text-[15px]">
+            “{currentBeat.text}”
+          </p>
+        </div>
+
+        {currentBeat.unlockBanner && (
+          <div className="mt-2.5 flex items-center gap-2.5 border-[2.5px] border-[#09090D] bg-[#B347FF] px-3 py-2 text-[#09090D] shadow-[4px_4px_0_#09090D]">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center border-[2px] border-[#09090D] bg-[#FDE047] text-[#09090D]">
+              <Unlock className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-[9px] font-black uppercase tracking-widest text-[#FDE047]">
+                Sanctuary Unlocked
+              </div>
+              <div className="truncate font-display text-xs font-black tracking-wide text-white sm:text-[13px]">
+                {currentBeat.unlockBanner.replace(/^UNLOCKED:\s*/i, '')}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-1.5" aria-hidden="true">
+            {LILBOT_WAKEUP_BEATS.map((beat, idx) => (
+              <span
+                key={beat.id}
+                className={`h-2 border border-[#09090D] transition-all ${
+                  idx === clampedIndex
+                    ? 'w-5 bg-[#FDE047]'
+                    : idx < clampedIndex
+                      ? 'w-2.5 bg-[#B347FF]'
+                      : 'w-2.5 bg-[#2A2240]'
+                }`}
+              />
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleNext}
+            className="inline-flex cursor-pointer items-center gap-1.5 border-[2.5px] border-[#09090D] bg-[#FDE047] px-4 py-2 font-display text-xs font-black uppercase tracking-wider text-[#09090D] shadow-[3.5px_3.5px_0_#09090D] transition-transform active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1.5px_1.5px_0_#09090D] sm:text-sm whitespace-nowrap shrink-0"
+          >
+            <span>{isFinalBeat ? 'Enter Sanctuary' : 'Next Panel'}</span>
+            <ChevronRight className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </div>

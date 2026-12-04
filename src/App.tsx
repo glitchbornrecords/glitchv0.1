@@ -1094,6 +1094,10 @@ export default function App() {
       sim.stopRun();
       audio.dispose();
       disposeCombatVfx();
+      if (threeRendererRef.current) {
+        threeRendererRef.current.dispose();
+        threeRendererRef.current = null;
+      }
     };
   }, [flushPendingCombatStats]);
 
@@ -1291,10 +1295,7 @@ export default function App() {
   const handleStarterPicked = (starter: StarterRuneType) => {
     audioRef.current?.playSfx('click');
     const cur = profileRef.current;
-    const launchTrack =
-      cur.tutorialPhase === 'cold_open'
-        ? TRACK_CATALOG[0]
-        : (TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0]);
+    const launchTrack = TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0];
     const isSeasonRun = Boolean(cur.seasonModeEnabled);
     activeRunTrackIdRef.current = launchTrack.trackId;
     runSeasonModeRef.current = isSeasonRun;
@@ -1694,18 +1695,31 @@ export default function App() {
         {showStartup ? (
           <StartupLoadingScreen
             profile={profile}
-            onEnter={() => {
+            onPlayTrack={(trackIndex) => {
               audioRef.current?.playSfx('click');
               try {
                 window.sessionStorage.setItem(SESSION_ENTERED_KEY, '1');
               } catch {
                 // ignore private-browsing storage limits
               }
-              setShowStartup(false);
-              if (profileRef.current.tutorialPhase === 'cold_open') {
-                // Brand-new save: skip the Sanctuary completely and slam straight into Tape 01 (Feed King)
-                handleLaunchRun();
+              if (profileRef.current.selectedTrackIndex !== trackIndex) {
+                patchProfile({ selectedTrackIndex: trackIndex });
               }
+              setShowStartup(false);
+              handleLaunchRun();
+            }}
+            onEnterSanctuary={(trackIndex) => {
+              audioRef.current?.playSfx('click');
+              try {
+                window.sessionStorage.setItem(SESSION_ENTERED_KEY, '1');
+              } catch {
+                // ignore private-browsing storage limits
+              }
+              if (profileRef.current.selectedTrackIndex !== trackIndex) {
+                patchProfile({ selectedTrackIndex: trackIndex });
+              }
+              setShowStartup(false);
+              setRunState('Hub');
             }}
           />
         ) : runState === 'Hub' ? (
@@ -1719,6 +1733,10 @@ export default function App() {
             onClaimAllRewards={handleClaimAllRewards}
             onUnequipAll={handleUnequipAll}
             onLaunchRun={handleLaunchRun}
+            onReturnTitle={() => {
+              audioRef.current?.playSfx('click');
+              setShowStartup(true);
+            }}
             onPlayMergeSfx={() => audioRef.current?.playSfx('merge')}
           />
         ) : (
@@ -1791,25 +1809,27 @@ export default function App() {
               />
             )}
 
-            {/* NON-BLOCKING 420ms CURSED VHS TAPE-INSERTION OVERLAY */}
+            {/* NON-BLOCKING 420ms INKED TAPE-INSERTION STINGER */}
             {tapeSlamOverlay && (
               <div
                 aria-hidden="true"
                 className="vhs-tracking-overlay pointer-events-none fixed inset-0 z-40 flex flex-col items-center justify-center px-4"
               >
                 <div
-                  className="vhs-osd-font flex w-full max-w-sm flex-col gap-1.5 rounded-xl bg-[#07050D]/90 px-4 py-3 text-left shadow-[0_0_40px_rgba(0,0,0,0.92)]"
+                  className="ink-panel flex w-full max-w-sm flex-col gap-1 px-5 py-3.5 text-left"
                   style={{
-                    borderLeft: `4px solid ${tapeSlamOverlay.accentHex}`,
-                    boxShadow: `0 0 30px ${tapeSlamOverlay.accentHex}38, inset 0 1px 0 rgba(255,255,255,0.12)`,
+                    borderLeft: `5px solid ${tapeSlamOverlay.accentHex}`,
+                    boxShadow: `5px 5px 0 #09090D, 0 0 32px ${tapeSlamOverlay.accentHex}44`,
                   }}
                 >
-                  <div className="flex items-center justify-between font-mono-num text-[10px] font-extrabold tracking-[0.18em] text-[#4ADE80]">
-                    <span>PLAY ▶ // {tapeSlamOverlay.channelLabel}</span>
-                    <span style={{ color: tapeSlamOverlay.accentHex }}>LOCKING SIGNAL</span>
+                  <div className="flex items-center justify-between font-mono-num text-[10px] font-extrabold uppercase tracking-[0.2em]">
+                    <span style={{ color: tapeSlamOverlay.accentHex }}>
+                      {tapeSlamOverlay.tapeCode}
+                    </span>
+                    <span className="text-[#C8BADF]">{tapeSlamOverlay.channelLabel}</span>
                   </div>
-                  <div className="font-mono-num text-xs font-extrabold tracking-wider text-white sm:text-sm">
-                    TRACKING ▓▓▓▓ // INSERTING {tapeSlamOverlay.tapeCode}: {tapeSlamOverlay.title}
+                  <div className="font-glitch text-base font-black tracking-wider text-[#FAF4EA] sm:text-lg">
+                    {tapeSlamOverlay.title}
                   </div>
                 </div>
               </div>

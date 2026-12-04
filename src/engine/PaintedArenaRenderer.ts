@@ -23,22 +23,32 @@ import {
   ArenaChunkCell,
   ArenaPieceSpriteKey,
   BridgeSpanSpec,
+  CircuitConduitSpec,
   ExtractionArchSpec,
+  GravityWellZoneSpec,
   HandcraftedLevelLayout,
   LevelObstacleSpec,
   LevelPoint,
+  MistVentZoneSpec,
   RiverZoneSpec,
   isPointInsidePolygon,
 } from '../data/levelLayouts';
 import { getVhsProfileForTrack } from '../data/episodes';
 import { getBiomeRenderPack } from '../data/biomePacks';
 import { extractKeyedSpriteCell } from './SpriteKeyer';
+
 import freshSurfacesV5Url from '../assets/images/fresh_sanctuary_surfaces_v5_1796270057268.jpg';
 import freshMasonryDecalsV5Url from '../assets/images/fresh_sanctuary_masonry_decals_v5_1796270058316.jpg';
 import freshFkBridgesSpiresV5Url from '../assets/images/fresh_fk_bridges_spires_v5_1796270059834.jpg';
 import freshFkLandmarksRuneV5Url from '../assets/images/fresh_fk_landmarks_rune_v5_1796270061888.jpg';
 import freshFatefulLandmarksV5Url from '../assets/images/fresh_fateful_landmarks_v5_1796270062281.jpg';
 import freshFatefulPropsCliffsV5Url from '../assets/images/fresh_fateful_props_cliffs_v5_1796270063883.jpg';
+import freshDollhouseSurfacesV5Url from '../assets/images/fresh_dollhouse_surfaces_v5.jpg';
+import freshDollhouseLandmarksV5Url from '../assets/images/fresh_dollhouse_landmarks_v5.jpg';
+import freshDollhousePropsV5Url from '../assets/images/fresh_dollhouse_props_v5.jpg';
+import freshSteelfleshSurfacesV5Url from '../assets/images/fresh_steelflesh_surfaces_v5.jpg';
+import freshSteelfleshLandmarksV5Url from '../assets/images/fresh_steelflesh_landmarks_v5.jpg';
+import freshSteelfleshPropsV5Url from '../assets/images/fresh_steelflesh_props_v5.jpg';
 
 export const ISO_PITCH = 0.78;
 const CHUNK_PX_PER_UNIT = 24;
@@ -53,7 +63,14 @@ export interface ArenaDrawRect {
 }
 
 type PropKey =
-  | Exclude<ArenaPieceSpriteKey, 'fk_wall_masonry' | 'fateful_wall_masonry'>
+  | Exclude<
+      ArenaPieceSpriteKey,
+      | 'fk_wall_masonry'
+      | 'fateful_wall_masonry'
+      | 'dh_wall_wainscot'
+      | 'dh_gear_crater'
+      | 'sf_wall_bulkhead'
+    >
   | 'fk_stone_arch'
   | 'fk_brazier'
   | 'fk_cliff_pine'
@@ -65,7 +82,12 @@ type PropKey =
   | 'fateful_crash_cart'
   | 'decal_puddle'
   | 'decal_hospital_clutter'
-  | 'decal_stone_debris';
+  | 'decal_stone_debris'
+  | 'dh_toybox_arch'
+  | 'dh_humpty_arch'
+  | 'dh_chalk_sigil'
+  | 'sf_broadcast_spire_arch'
+  | 'sf_frequency_sigil';
 
 type SurfaceTexKey =
   | 'tex_fk_floor'
@@ -73,7 +95,15 @@ type SurfaceTexKey =
   | 'tex_fk_river'
   | 'tex_cliff_rock'
   | 'tex_wall_masonry'
-  | 'tex_wall_masonry_stormy';
+  | 'tex_wall_masonry_stormy'
+  | 'tex_dh_wood_floor'
+  | 'tex_dh_porcelain_tile'
+  | 'tex_dh_wallpaper_wall'
+  | 'tex_dh_toxic_mist'
+  | 'tex_sf_steel_floor'
+  | 'tex_sf_lab_deck'
+  | 'tex_sf_bulkhead_wall'
+  | 'tex_sf_plasma_chasm';
 
 interface PropCellSpec {
   url: string;
@@ -106,11 +136,18 @@ interface SurfaceCellSpec {
     | 'sanctuary_floor_cool'
     | 'sanctuary_river'
     | 'sanctuary_cliff'
-    | 'sanctuary_wall';
+    | 'sanctuary_wall'
+    | 'dollhouse_wood'
+    | 'dollhouse_tile'
+    | 'dollhouse_wall'
+    | 'dollhouse_mist'
+    | 'sf_steel'
+    | 'sf_lab'
+    | 'sf_bulkhead'
+    | 'sf_chasm';
 }
 
 const PROP_ATLAS: Record<PropKey, PropCellSpec> = {
-  // === Fresh Sanctuary Decals & World Surround ===
   decal_puddle: {
     url: freshMasonryDecalsV5Url,
     cols: 2,
@@ -144,8 +181,6 @@ const PROP_ATLAS: Record<PropKey, PropCellSpec> = {
     whiteHoles: 'all',
     affectsChunkBake: true,
   },
-
-  // === Feed King Fresh Bright Sanctuary Landmarks & Surround ===
   fk_gargoyle_post: {
     url: freshFkBridgesSpiresV5Url,
     cols: 2,
@@ -218,8 +253,6 @@ const PROP_ATLAS: Record<PropKey, PropCellSpec> = {
     whiteHoles: 'all',
     affectsChunkBake: true,
   },
-
-  // === The Faithful Fresh Stormy Sanctuary Landmarks & Props ===
   fateful_exit_doors: {
     url: freshFatefulLandmarksV5Url,
     cols: 2,
@@ -302,6 +335,170 @@ const PROP_ATLAS: Record<PropKey, PropCellSpec> = {
     whiteHoles: 'all',
     affectsChunkBake: true,
   },
+  // === Tape 03: Cursery Rhymez Painted Dollhouse Landmarks & Props ===
+  dh_toybox_arch: {
+    url: freshDollhouseLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    maxDim: 460,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  dh_music_box_crib: {
+    url: freshDollhouseLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    maxDim: 420,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  dh_cuckoo_clock: {
+    url: freshDollhouseLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    maxDim: 420,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  dh_humpty_arch: {
+    url: freshDollhouseLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    maxDim: 420,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  dh_toy_blocks: {
+    url: freshDollhousePropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    maxDim: 320,
+    insetFrac: 0.03,
+    whiteHoles: 'all',
+  },
+  dh_pumpkin_cage: {
+    url: freshDollhousePropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    maxDim: 320,
+    insetFrac: 0.03,
+    whiteHoles: 'all',
+  },
+  dh_marionette_pillar: {
+    url: freshDollhousePropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    maxDim: 350,
+    insetFrac: 0.03,
+    whiteHoles: 'all',
+  },
+  dh_chalk_sigil: {
+    url: freshDollhousePropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    maxDim: 360,
+    insetFrac: 0.026,
+    whiteHoles: 'all',
+    affectsChunkBake: true,
+  },
+  // === Tape 04: Steel & Flesh Painted Cyber-Forge Landmarks & Props ===
+  sf_broadcast_spire_arch: {
+    url: freshSteelfleshLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    maxDim: 460,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  sf_containment_cage: {
+    url: freshSteelfleshLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    maxDim: 400,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  sf_psychonaut_console: {
+    url: freshSteelfleshLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    maxDim: 420,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  sf_dragon_core_pit: {
+    url: freshSteelfleshLandmarksV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    maxDim: 430,
+    insetFrac: 0.028,
+    whiteHoles: 'all',
+  },
+  sf_server_monolith: {
+    url: freshSteelfleshPropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    maxDim: 350,
+    insetFrac: 0.03,
+    whiteHoles: 'all',
+  },
+  sf_armor_barricade: {
+    url: freshSteelfleshPropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    maxDim: 330,
+    insetFrac: 0.03,
+    whiteHoles: 'all',
+  },
+  sf_cable_pylon: {
+    url: freshSteelfleshPropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    maxDim: 330,
+    insetFrac: 0.03,
+    whiteHoles: 'all',
+  },
+  sf_frequency_sigil: {
+    url: freshSteelfleshPropsV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    maxDim: 360,
+    insetFrac: 0.026,
+    whiteHoles: 'all',
+    affectsChunkBake: true,
+  },
 };
 
 const SURFACE_ATLAS: Record<Exclude<SurfaceTexKey, 'tex_wall_masonry_stormy'>, SurfaceCellSpec> = {
@@ -363,8 +560,8 @@ const SURFACE_ATLAS: Record<Exclude<SurfaceTexKey, 'tex_wall_masonry_stormy'>, S
     cropY0: 0.02,
     cropX1: 0.98,
     cropY1: 0.98,
-    wrapX: 0.1,
-    wrapY: 0.1,
+    wrapX: 0.08,
+    wrapY: 0.08,
     outW: 256,
     outH: 256,
     grade: 'sanctuary_cliff',
@@ -375,15 +572,143 @@ const SURFACE_ATLAS: Record<Exclude<SurfaceTexKey, 'tex_wall_masonry_stormy'>, S
     rows: 2,
     col: 0,
     row: 0,
-    cropX0: 0.02,
-    cropY0: 0.02,
-    cropX1: 0.95,
-    cropY1: 0.95,
+    cropX0: 0.03,
+    cropY0: 0.03,
+    cropX1: 0.97,
+    cropY1: 0.97,
     wrapX: 0.08,
     wrapY: 0.08,
-    outW: 192,
-    outH: 192,
+    outW: 256,
+    outH: 256,
     grade: 'sanctuary_wall',
+  },
+  tex_dh_wood_floor: {
+    url: freshDollhouseSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.1,
+    wrapY: 0.1,
+    outW: 256,
+    outH: 256,
+    grade: 'dollhouse_wood',
+  },
+  tex_dh_porcelain_tile: {
+    url: freshDollhouseSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.1,
+    wrapY: 0.1,
+    outW: 240,
+    outH: 240,
+    grade: 'dollhouse_tile',
+  },
+  tex_dh_wallpaper_wall: {
+    url: freshDollhouseSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.1,
+    wrapY: 0.1,
+    outW: 256,
+    outH: 256,
+    grade: 'dollhouse_wall',
+  },
+  tex_dh_toxic_mist: {
+    url: freshDollhouseSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.12,
+    wrapY: 0.12,
+    outW: 256,
+    outH: 256,
+    grade: 'dollhouse_mist',
+  },
+  tex_sf_steel_floor: {
+    url: freshSteelfleshSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.1,
+    wrapY: 0.1,
+    outW: 256,
+    outH: 256,
+    grade: 'sf_steel',
+  },
+  tex_sf_lab_deck: {
+    url: freshSteelfleshSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.1,
+    wrapY: 0.1,
+    outW: 256,
+    outH: 256,
+    grade: 'sf_lab',
+  },
+  tex_sf_bulkhead_wall: {
+    url: freshSteelfleshSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.1,
+    wrapY: 0.1,
+    outW: 256,
+    outH: 256,
+    grade: 'sf_bulkhead',
+  },
+  tex_sf_plasma_chasm: {
+    url: freshSteelfleshSurfacesV5Url,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    cropX0: 0.02,
+    cropY0: 0.02,
+    cropX1: 0.98,
+    cropY1: 0.98,
+    wrapX: 0.12,
+    wrapY: 0.12,
+    outW: 256,
+    outH: 256,
+    grade: 'sf_chasm',
   },
 };
 
@@ -494,38 +819,69 @@ function hash2D(x: number, y: number, seed = 0): number {
 }
 
 /**
- * Derives a wet stormy Sanctuary slate version directly from the bright Sanctuary wall
- * masonry tile so brick geometry, joints, cracks, and ink strokes match 100% across
- * both levels while preserving Feed King's bright slate and Faithful's stormy slate.
+ * Traces a deterministic hand-inked organic polyline between two screen points so stone
+ * edges, parapets, and bridges have genuine graphic-novel brushwork instead of straight CAD lines.
  */
-function buildStormyWallTile(brightTile: HTMLCanvasElement): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = brightTile.width;
-  c.height = brightTile.height;
-  const gctx = c.getContext('2d', { willReadFrequently: true });
-  if (!gctx) return brightTile;
-  gctx.drawImage(brightTile, 0, 0);
-  const id = gctx.getImageData(0, 0, c.width, c.height);
-  const d = id.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const r = d[i];
-    const g = d[i + 1];
-    const b = d[i + 2];
-    if (Math.max(r, g, b) < 26) continue;
-    // Shift tiny olive moss tufts into cool damp dark slate moss so hospital walls feel stormy
-    if (g > b + 6 && r > b) {
-      d[i] = Math.round(r * 0.56);
-      d[i + 1] = Math.round(g * 0.62);
-      d[i + 2] = Math.round(b * 0.88 + 14);
-    } else {
-      d[i] = Math.min(255, Math.round(r * 0.72 + 4));
-      d[i + 1] = Math.min(255, Math.round(g * 0.76 + 7));
-      d[i + 2] = Math.min(255, Math.round(b * 0.85 + 14));
-    }
+function traceHandInkedLine(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  seed: number,
+  ampPx: number,
+  stepPx = 14,
+  moveToFirst = false,
+): void {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) {
+    if (moveToFirst) ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    return;
   }
-  gctx.putImageData(id, 0, 0);
-  return c;
+  const steps = Math.max(2, Math.min(28, Math.round(dist / Math.max(6, stepPx))));
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  if (moveToFirst) ctx.moveTo(x0, y0);
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    const envelope = Math.sin(t * Math.PI);
+    const n1 = hash2D(i * 17, Math.round(seed * 31), 7) * 2 - 1;
+    const n2 = hash2D(i * 29, Math.round(seed * 13), 19) * 2 - 1;
+    const jitter = (n1 * 0.65 + n2 * 0.35) * ampPx * (0.28 + 0.72 * envelope);
+    const px = x0 + dx * t + nx * jitter;
+    const py = y0 + dy * t + ny * jitter;
+    ctx.lineTo(px, py);
+  }
 }
+
+/**
+ * Draws deterministic comic-book diagonal ink crosshatching inside a clipped stone shadow region.
+ */
+function drawComicCrosshatch(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  spacing = 8,
+  alpha = 0.28,
+): void {
+  if (w < 4 || h < 4) return;
+  ctx.save();
+  ctx.strokeStyle = `rgba(9, 9, 13, ${alpha.toFixed(2)})`;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  for (let d = -h; d < w + h; d += spacing) {
+    ctx.moveTo(x + d, y);
+    ctx.lineTo(x + d - h * 0.65, y + h);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 
 function buildSeamlessSurfaceTile(
   img: HTMLImageElement,
@@ -621,6 +977,38 @@ function buildSeamlessSurfaceTile(
           r = Math.round(r * 0.88 + 6);
           g = Math.round(g * 0.9 + 8);
           b = Math.round(b * 0.94 + 11);
+        } else if (spec.grade === 'dollhouse_wood') {
+          r = Math.round(r * 0.86 + 8);
+          g = Math.round(g * 0.8 + 4);
+          b = Math.round(b * 0.9 + 12);
+        } else if (spec.grade === 'dollhouse_tile') {
+          r = Math.round(r * 0.82 + 8);
+          g = Math.round(g * 0.8 + 6);
+          b = Math.round(b * 0.9 + 14);
+        } else if (spec.grade === 'dollhouse_wall') {
+          r = Math.round(r * 0.88 + 8);
+          g = Math.round(g * 0.84 + 4);
+          b = Math.round(b * 0.94 + 12);
+        } else if (spec.grade === 'dollhouse_mist') {
+          r = Math.round(r * 0.82 + 4);
+          g = Math.round(g * 0.88 + 6);
+          b = Math.round(b * 0.86 + 6);
+        } else if (spec.grade === 'sf_steel') {
+          r = Math.round(r * 0.9 + 5);
+          g = Math.round(g * 0.94 + 8);
+          b = Math.round(b * 0.9 + 6);
+        } else if (spec.grade === 'sf_lab') {
+          r = Math.round(r * 0.86 + 4);
+          g = Math.round(g * 0.95 + 7);
+          b = Math.round(b * 0.88 + 5);
+        } else if (spec.grade === 'sf_bulkhead') {
+          r = Math.round(r * 0.92 + 6);
+          g = Math.round(g * 0.95 + 8);
+          b = Math.round(b * 0.94 + 8);
+        } else if (spec.grade === 'sf_chasm') {
+          r = Math.round(r * 0.8 + 2);
+          g = Math.round(g * 0.92 + 6);
+          b = Math.round(b * 0.84 + 4);
         }
       }
 
@@ -648,74 +1036,90 @@ function buildSeamlessSurfaceTile(
   return finalCanvas;
 }
 
+function buildStormyWallTile(baseWall: HTMLCanvasElement): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = baseWall.width;
+  c.height = baseWall.height;
+  const ctx = c.getContext('2d');
+  if (!ctx) return baseWall;
+  ctx.drawImage(baseWall, 0, 0);
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = Math.max(0, Math.round(d[i] * 0.78 - 4));
+    d[i + 1] = Math.max(0, Math.round(d[i + 1] * 0.84 - 1));
+    d[i + 2] = Math.min(255, Math.round(d[i + 2] * 0.94 + 8));
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 function ensurePropPlatesLoaded(): void {
   if (propPlatesStarted || typeof Image === 'undefined') return;
   propPlatesStarted = true;
 
-  const propsByUrl = new Map<string, Array<[PropKey, PropCellSpec]>>();
-  for (const [key, spec] of Object.entries(PROP_ATLAS) as Array<[PropKey, PropCellSpec]>) {
-    const arr = propsByUrl.get(spec.url) ?? [];
-    arr.push([key, spec]);
-    propsByUrl.set(spec.url, arr);
+  const byUrl = new Map<
+    string,
+    {
+      props: Array<[PropKey, PropCellSpec]>;
+      surfaces: Array<[Exclude<SurfaceTexKey, 'tex_wall_masonry_stormy'>, SurfaceCellSpec]>;
+    }
+  >();
+
+  for (const [k, spec] of Object.entries(PROP_ATLAS) as Array<[PropKey, PropCellSpec]>) {
+    let bucket = byUrl.get(spec.url);
+    if (!bucket) {
+      bucket = { props: [], surfaces: [] };
+      byUrl.set(spec.url, bucket);
+    }
+    bucket.props.push([k, spec]);
   }
 
-  const surfacesByUrl = new Map<
-    string,
-    Array<[Exclude<SurfaceTexKey, 'tex_wall_masonry_stormy'>, SurfaceCellSpec]>
-  >();
-  for (const [key, spec] of Object.entries(SURFACE_ATLAS) as Array<
+  for (const [k, spec] of Object.entries(SURFACE_ATLAS) as Array<
     [Exclude<SurfaceTexKey, 'tex_wall_masonry_stormy'>, SurfaceCellSpec]
   >) {
-    const arr = surfacesByUrl.get(spec.url) ?? [];
-    arr.push([key, spec]);
-    surfacesByUrl.set(spec.url, arr);
+    let bucket = byUrl.get(spec.url);
+    if (!bucket) {
+      bucket = { props: [], surfaces: [] };
+      byUrl.set(spec.url, bucket);
+    }
+    bucket.surfaces.push([k, spec]);
   }
 
-  const allUrls = new Set<string>([...propsByUrl.keys(), ...surfacesByUrl.keys()]);
-
-  for (const url of allUrls) {
+  for (const [url, bucket] of byUrl.entries()) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       let bakedDirty = false;
-
-      const surfaceEntries = surfacesByUrl.get(url);
-      if (surfaceEntries) {
-        for (const [sKey, sSpec] of surfaceEntries) {
-          const tile = buildSeamlessSurfaceTile(img, sSpec);
-          if (tile) {
-            surfaceTextures.set(sKey, tile);
-            if (sKey === 'tex_wall_masonry') {
-              surfaceTextures.set('tex_wall_masonry_stormy', buildStormyWallTile(tile));
-            }
-            bakedDirty = true;
-          }
+      for (const [pKey, pSpec] of bucket.props) {
+        const extracted = extractKeyedSpriteCell(
+          img,
+          pSpec.cols,
+          pSpec.rows,
+          pSpec.col,
+          pSpec.row,
+          228,
+          false,
+          pSpec.maxDim,
+          'white',
+          pSpec.whiteHoles,
+          pSpec.insetFrac,
+        );
+        if (extracted) {
+          propSprites.set(pKey, extracted);
+          if (pSpec.affectsChunkBake) bakedDirty = true;
         }
       }
-
-      const propEntries = propsByUrl.get(url);
-      if (propEntries) {
-        for (const [key, spec] of propEntries) {
-          const raw = extractKeyedSpriteCell(
-            img,
-            spec.cols,
-            spec.rows,
-            spec.col,
-            spec.row,
-            226,
-            false,
-            spec.maxDim,
-            'white',
-            spec.whiteHoles,
-            spec.insetFrac,
-          );
-          if (raw) {
-            propSprites.set(key, raw);
-            if (spec.affectsChunkBake) bakedDirty = true;
+      for (const [sKey, sSpec] of bucket.surfaces) {
+        const tile = buildSeamlessSurfaceTile(img, sSpec);
+        if (tile) {
+          surfaceTextures.set(sKey, tile);
+          if (sKey === 'tex_wall_masonry') {
+            surfaceTextures.set('tex_wall_masonry_stormy', buildStormyWallTile(tile));
           }
+          bakedDirty = true;
         }
       }
-
       if (bakedDirty) {
         surfacePatterns.clear();
         currentDecalAssetVersion += 1;
@@ -837,14 +1241,38 @@ function drawOuterAbyssDecorForChunk(
   pxU: number,
 ): void {
   const isHospital = layout.renderMode === 'painted_hospital';
+  const isDollhouse = layout.renderMode === 'painted_dollhouse';
+  const isSteelFlesh = layout.renderMode === 'painted_steel_and_flesh';
   const cw = CHUNK_CANVAS_W;
   const ch = CHUNK_CANVAS_H;
   const globalOffX = chunk.col * cw;
   const globalOffY = chunk.row * ch;
 
-  // 1. Atmospheric twilight dusk / stormy sky gradient
+  // 1. Atmospheric twilight dusk / stormy sky / moonlit dollhouse attic / cosmic cyber-forge void
   const skyGrad = ctx.createLinearGradient(0, 0, 0, ch);
-  if (!isHospital) {
+  if (isSteelFlesh) {
+    if (chunk.row <= 1) {
+      skyGrad.addColorStop(0, '#071E12');
+      skyGrad.addColorStop(1, '#04120B');
+    } else if (chunk.row <= 3) {
+      skyGrad.addColorStop(0, '#05150D');
+      skyGrad.addColorStop(1, '#030B07');
+    } else {
+      skyGrad.addColorStop(0, '#040F09');
+      skyGrad.addColorStop(1, '#020604');
+    }
+  } else if (isDollhouse) {
+    if (chunk.row <= 1) {
+      skyGrad.addColorStop(0, '#27143B');
+      skyGrad.addColorStop(1, '#180B26');
+    } else if (chunk.row <= 3) {
+      skyGrad.addColorStop(0, '#1B0E2B');
+      skyGrad.addColorStop(1, '#10081B');
+    } else {
+      skyGrad.addColorStop(0, '#130A20');
+      skyGrad.addColorStop(1, '#090512');
+    }
+  } else if (!isHospital) {
     if (chunk.row <= 1) {
       skyGrad.addColorStop(0, '#242E48');
       skyGrad.addColorStop(1, '#182035');
@@ -866,6 +1294,159 @@ function drawOuterAbyssDecorForChunk(
   }
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, cw, ch);
+
+  if (isSteelFlesh) {
+    const chasmTex = getSurfaceTex('tex_sf_plasma_chasm');
+    const outerRimPoly = expandPolygonOutward(layout.boundaryPolygon, 2.2);
+
+    // Crackling emerald-and-obsidian plasma circuit chasm surrounding the Broadcast Spire
+    if (chasmTex) {
+      ctx.save();
+      ctx.globalAlpha = 0.62;
+      ctx.translate(-globalOffX, -globalOffY);
+      const pat = ctx.createPattern(chasmTex, 'repeat');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(globalOffX, globalOffY, cw, ch);
+      }
+      ctx.restore();
+    }
+
+    // Towering cyber-forge transmitter silhouettes & red/emerald broadcast beacons on north horizon chunks
+    if (chunk.row === 0 && (chunk.col === 0 || chunk.col === 5)) {
+      const sx = chunk.col === 0 ? cw * 0.34 : cw * 0.66;
+      ctx.save();
+      ctx.fillStyle = '#0B1612';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(sx - 56, ch);
+      ctx.lineTo(sx - 44, ch * 0.36);
+      ctx.lineTo(sx - 18, ch * 0.36);
+      ctx.lineTo(sx - 10, ch * 0.08);
+      ctx.lineTo(sx + 10, ch * 0.08);
+      ctx.lineTo(sx + 18, ch * 0.36);
+      ctx.lineTo(sx + 48, ch * 0.28);
+      ctx.lineTo(sx + 60, ch);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.85)';
+      ctx.fillRect(sx - 4, ch * 0.14, 8, 22);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.82)';
+      ctx.fillRect(sx + 26, ch * 0.38, 10, 8);
+      ctx.restore();
+    }
+
+    // Extruded forged-obsidian armor hull drop skirt beneath the Broadcast Spire deck
+    for (const stepU of [11.5, 4.8]) {
+      const dropPx = pxU * ISO_PITCH * stepU;
+      ctx.save();
+      tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, dropPx);
+      ctx.fillStyle = stepU > 8 ? '#09110E' : '#16241E';
+      ctx.fill();
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Outer riveted chrome-iron containment lip with glowing emerald circuit edge
+    ctx.save();
+    tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, pxU * ISO_PITCH * 0.4);
+    ctx.fillStyle = '#25352E';
+    ctx.fill();
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(34, 197, 94, 0.42)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (isDollhouse) {
+    const mistTex = getSurfaceTex('tex_dh_toxic_mist');
+    const outerRimPoly = expandPolygonOutward(layout.boundaryPolygon, 2.2);
+
+    // Swirling toxic nursery mist & broken toy-pit abyss texture around dollhouse exterior
+    if (mistTex) {
+      ctx.save();
+      ctx.globalAlpha = 0.56;
+      ctx.translate(-globalOffX, -globalOffY);
+      const pat = ctx.createPattern(mistTex, 'repeat');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(globalOffX, globalOffY, cw, ch);
+      }
+      ctx.restore();
+    }
+
+    // Moonlit Victorian gable roof silhouettes & glowing red attic windows on north chunks
+    if (chunk.row === 0 && (chunk.col === 0 || chunk.col === 5)) {
+      const sx = chunk.col === 0 ? cw * 0.34 : cw * 0.66;
+      ctx.save();
+      ctx.fillStyle = '#190E27';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(sx - 66, ch);
+      ctx.lineTo(sx - 60, ch * 0.42);
+      ctx.lineTo(sx - 20, ch * 0.1);
+      ctx.lineTo(sx + 22, ch * 0.42);
+      ctx.lineTo(sx + 58, ch * 0.32);
+      ctx.lineTo(sx + 72, ch);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+      ctx.fillRect(sx - 28, ch * 0.34, 10, 14);
+      ctx.fillStyle = 'rgba(132, 204, 22, 0.62)';
+      ctx.fillRect(sx + 30, ch * 0.48, 8, 12);
+      ctx.restore();
+    }
+
+    // Moonlit crescent glow on north-east attic sky
+    if (chunk.row === 0 && chunk.col === 4) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(233, 213, 255, 0.82)';
+      ctx.beginPath();
+      ctx.arc(cw * 0.72, ch * 0.24, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1E1030';
+      ctx.beginPath();
+      ctx.arc(cw * 0.72 + 5, ch * 0.24 - 2, 11.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Extruded dark gothic Victorian dollhouse cellar-timber drop skirt beneath foundation
+    for (const stepU of [11.5, 5.0]) {
+      const dropPx = pxU * ISO_PITCH * stepU;
+      ctx.save();
+      tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, dropPx);
+      ctx.fillStyle = stepU > 8 ? '#130B1E' : '#241736';
+      ctx.fill();
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Outer Victorian carved wood molding trim directly hugging dollhouse walls
+    ctx.save();
+    tracePolyWorldToChunk(ctx, outerRimPoly, chunk, pxU, pxU * ISO_PITCH * 0.4);
+    ctx.fillStyle = '#3B2846';
+    ctx.fill();
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
   const cliffTex = getSurfaceTex('tex_cliff_rock');
   const outerRimPoly = expandPolygonOutward(layout.boundaryPolygon, isHospital ? 2.1 : 2.3);
@@ -1128,6 +1709,8 @@ function buildSingleChunkCanvas(
   if (!ctx) return canvas;
 
   const isHospital = layout.renderMode === 'painted_hospital';
+  const isDollhouse = layout.renderMode === 'painted_dollhouse';
+  const isSteelFlesh = layout.renderMode === 'painted_steel_and_flesh';
   const cw = canvas.width;
   const ch = canvas.height;
   const pxU = CHUNK_PX_PER_UNIT;
@@ -1138,7 +1721,7 @@ function buildSingleChunkCanvas(
     y: (wy - chunk.yMin) * pxU * ISO_PITCH,
   });
 
-  // 1. Richly Filled-In Sanctuary Twilight Cliff & Storm Surround
+  // 1. Richly Filled-In Sanctuary Twilight Cliff / Storm / Dollhouse / Cyber-Forge Void Surround
   drawOuterAbyssDecorForChunk(ctx, layout, chunk, pxU);
 
   // 2. Clipped Interior Floor Geometry (1:1 locked to layout.boundaryPolygon)
@@ -1146,23 +1729,206 @@ function buildSingleChunkCanvas(
   tracePolyWorldToChunk(ctx, layout.boundaryPolygon, chunk, pxU);
   ctx.clip();
 
-  const floorTex = getSurfaceTex(isHospital ? 'tex_fateful_floor' : 'tex_fk_floor');
-  if (floorTex) {
-    ctx.save();
-    ctx.translate(-globalOffX, -globalOffY);
-    const pat = ctx.createPattern(floorTex, 'repeat');
-    if (pat) {
-      ctx.fillStyle = pat;
-      ctx.fillRect(globalOffX, globalOffY, cw, ch);
+  if (isSteelFlesh) {
+    // Base riveted dark-iron industrial steel floor grating ("click-clack, boots on steel floor")
+    const steelTex = getSurfaceTex('tex_sf_steel_floor');
+    if (steelTex) {
+      ctx.save();
+      ctx.translate(-globalOffX, -globalOffY);
+      const pat = ctx.createPattern(steelTex, 'repeat');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(globalOffX, globalOffY, cw, ch);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#1E2724';
+      ctx.fillRect(0, 0, cw, ch);
     }
-    ctx.restore();
+
+    // Cracked neon-circuit lab deck plating in West Primate Containment Wing, East Psychonaut Rift Wing & North Spire Alcove
+    const labTex = getSurfaceTex('tex_sf_lab_deck');
+    const drawInlaidLabZone = (x0: number, y0: number, x1: number, y1: number) => {
+      const p0 = toC(x0, y0);
+      const p1 = toC(x1, y1);
+      if (p1.x < 0 || p0.x > cw || p1.y < 0 || p0.y > ch) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+      ctx.clip();
+      if (labTex) {
+        ctx.translate(-globalOffX, -globalOffY);
+        const pat = ctx.createPattern(labTex, 'repeat');
+        if (pat) {
+          ctx.fillStyle = pat;
+          ctx.fillRect(globalOffX, globalOffY, cw, ch);
+        }
+      } else {
+        ctx.fillStyle = '#14241B';
+        ctx.fillRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+      }
+      ctx.restore();
+
+      // Hand-inked steel plate seam with glowing toxic-emerald circuit trim
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 4.4;
+      ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.42)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(p0.x + 2, p0.y + 2, p1.x - p0.x - 4, p1.y - p0.y - 4);
+    };
+
+    drawInlaidLabZone(-45.5, -20.5, -18.8, 24.5);
+    drawInlaidLabZone(18.8, -20.5, 45.5, 24.5);
+    drawInlaidLabZone(-15.0, -25.2, 15.0, -18.2);
+  } else if (isDollhouse) {
+    // Base warped miniature Victorian dollhouse hardwood floorboards across main atrium & east attic
+    const woodTex = getSurfaceTex('tex_dh_wood_floor');
+    if (woodTex) {
+      ctx.save();
+      ctx.translate(-globalOffX, -globalOffY);
+      const pat = ctx.createPattern(woodTex, 'repeat');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(globalOffX, globalOffY, cw, ch);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#342636';
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    // Cracked antique porcelain nursery tile inlaid in West Humpty Wing (x < -19.5) and North Toybox Alcove (y < -18.5)
+    const tileTex = getSurfaceTex('tex_dh_porcelain_tile');
+    const drawInlaidTileZone = (x0: number, y0: number, x1: number, y1: number) => {
+      const p0 = toC(x0, y0);
+      const p1 = toC(x1, y1);
+      if (p1.x < 0 || p0.x > cw || p1.y < 0 || p0.y > ch) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+      ctx.clip();
+      if (tileTex) {
+        ctx.translate(-globalOffX, -globalOffY);
+        const pat = ctx.createPattern(tileTex, 'repeat');
+        if (pat) {
+          ctx.fillStyle = pat;
+          ctx.fillRect(globalOffX, globalOffY, cw, ch);
+        }
+      } else {
+        ctx.fillStyle = '#4A435C';
+        ctx.fillRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+      }
+      ctx.restore();
+
+      // Hand-inked brass/wood transition molding seam between floorboards and porcelain nursery tiles
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 4.2;
+      ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.34)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(p0.x + 2, p0.y + 2, p1.x - p0.x - 4, p1.y - p0.y - 4);
+    };
+
+    drawInlaidTileZone(-45.0, -22.0, -19.5, 26.0);
+    drawInlaidTileZone(-14.5, -25.0, 14.5, -18.2);
   } else {
-    ctx.fillStyle = isHospital ? '#3A4458' : '#566278';
-    ctx.fillRect(0, 0, cw, ch);
+    const floorTex = getSurfaceTex(isHospital ? 'tex_fateful_floor' : 'tex_fk_floor');
+    if (floorTex) {
+      ctx.save();
+      ctx.translate(-globalOffX, -globalOffY);
+      const pat = ctx.createPattern(floorTex, 'repeat');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(globalOffX, globalOffY, cw, ch);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = isHospital ? '#3A4458' : '#566278';
+      ctx.fillRect(0, 0, cw, ch);
+    }
   }
 
   // 3. Ground Decals & Twin Identical Summoning Circles
-  if (isHospital) {
+  if (isSteelFlesh) {
+    // Glowing emerald-crimson Broadcast Frequency Sigils flanking the central Dragon-Core Conduit Pit
+    const freqSigil = getProp('sf_frequency_sigil');
+    if (freqSigil) {
+      drawChunkSpriteCentered(ctx, chunk, pxU, freqSigil, 0.0, -13.2, 8.2, 8.2, 0.9, 0);
+      drawChunkSpriteCentered(ctx, chunk, pxU, freqSigil, 0.0, 16.2, 8.2, 8.2, 0.9, 0);
+    }
+
+    // Concentric Broadcast Spire hazard & kiting floor ring around the central Dragon-Core Pit
+    const coreCenter = toC(0.0, 0.6);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(34, 197, 94, 0.32)';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([24, 14]);
+    ctx.beginPath();
+    ctx.ellipse(coreCenter.x, coreCenter.y, 10.6 * pxU, 10.6 * pxU * ISO_PITCH, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.24)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([12, 18]);
+    ctx.beginPath();
+    ctx.ellipse(coreCenter.x, coreCenter.y, 7.2 * pxU, 7.2 * pxU * ISO_PITCH, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Hand-inked dragon-claw scorch scratches & cracked containment glass glints on steel floor
+    ctx.save();
+    for (let k = 0; k < 5; k += 1) {
+      const fx = hash2D(chunk.col, chunk.row, 710 + k) * cw;
+      const fy = hash2D(chunk.row, chunk.col, 810 + k) * ch;
+      const ang = hash2D(chunk.col + k, chunk.row, 911) * Math.PI * 2;
+      const len = 16 + hash2D(chunk.col, chunk.row + k, 991) * 26;
+      ctx.strokeStyle = k % 2 === 0 ? 'rgba(9, 9, 13, 0.62)' : 'rgba(34, 197, 94, 0.22)';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + Math.cos(ang) * len * 0.55, fy + Math.sin(ang) * len * 0.55 + 2);
+      ctx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (isDollhouse) {
+    // Glowing chalk nursery-rhyme summoning sigil circles flanking Music-Box Crib Island
+    const chalkSigil = getProp('dh_chalk_sigil');
+    if (chalkSigil) {
+      drawChunkSpriteCentered(ctx, chunk, pxU, chalkSigil, 0.0, -13.2, 8.2, 8.2, 0.88, 0);
+      drawChunkSpriteCentered(ctx, chunk, pxU, chalkSigil, 0.0, 15.5, 8.2, 8.2, 0.88, 0);
+    }
+
+    // Ring-Around-the-Rosie faded chalk kiting track around the central Music-Box Crib Island
+    const cribCenter = toC(0.0, 0.5);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(233, 213, 255, 0.28)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([22, 16]);
+    ctx.beginPath();
+    ctx.ellipse(cribCenter.x, cribCenter.y, 10.2 * pxU, 10.2 * pxU * ISO_PITCH, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Subtle hand-inked splinter cracks & moonlit dust cobwebs on floorboards
+    ctx.save();
+    for (let k = 0; k < 6; k += 1) {
+      const fx = hash2D(chunk.col, chunk.row, 320 + k) * cw;
+      const fy = hash2D(chunk.row, chunk.col, 420 + k) * ch;
+      const ang = hash2D(chunk.col + k, chunk.row, 521) * Math.PI * 2;
+      const len = 14 + hash2D(chunk.col, chunk.row + k, 623) * 24;
+      ctx.strokeStyle = 'rgba(9, 9, 13, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + Math.cos(ang) * len * 0.5, fy + Math.sin(ang) * len * 0.5 + 3);
+      ctx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (isHospital) {
     const gurneyRingCenter = toC(0.0, -1.5);
     for (let ri = 0; ri < 2; ri += 1) {
       const rx = (ri === 0 ? 10.6 : 13.8) * pxU;
@@ -1236,11 +2002,72 @@ function buildSingleChunkCanvas(
     drawHandInkedStormDrain(ctx, chunk, pxU, 10.5, 15.0);
   }
 
-  // 4. Perimeter Base Mortar Contact Shadow inside floor edge
+  // 4. Hand-Inked Organic Flagstone Cracks, Moss Tufts & Rim Crosshatch Shadow (Feed King)
+  if (!isHospital && !isDollhouse) {
+    ctx.save();
+    for (let k = 0; k < 7; k += 1) {
+      const fx = hash2D(chunk.col, chunk.row, 300 + k) * cw;
+      const fy = hash2D(chunk.row, chunk.col, 400 + k) * ch;
+      const ang = hash2D(chunk.col + k, chunk.row, 511) * Math.PI * 2;
+      const len = 14 + hash2D(chunk.col, chunk.row + k, 613) * 26;
+      const mx = fx + Math.cos(ang) * len * 0.52 + (hash2D(k, chunk.index, 701) - 0.5) * 9;
+      const my = fy + Math.sin(ang) * len * 0.52 + (hash2D(k, chunk.index, 709) - 0.5) * 9;
+      const ex = fx + Math.cos(ang) * len;
+      const ey = fy + Math.sin(ang) * len;
+      ctx.strokeStyle = 'rgba(9, 9, 13, 0.55)';
+      ctx.lineWidth = 1.65;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+
+      // Occasional branching fracture + small mossy tuft tucked into stone seam
+      if (k % 2 === 0) {
+        const bAng = ang + (k % 4 === 0 ? 0.85 : -0.85);
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx + Math.cos(bAng) * len * 0.36, my + Math.sin(bAng) * len * 0.36);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(79, 102, 58, 0.52)';
+        ctx.beginPath();
+        ctx.ellipse(mx, my, 5.5, 3.2, ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Seamless 3D Directional Perimeter Shading:
+  // 1) Cast bottom-right ambient-occlusion wall shadow inward onto the playable floor
+  // 2) Top-left directional key-light 3D stone/wood/steel rim bevel
+  // 3) Crisp #09090D heavy comic contour locking the walkable plateau to its 3D drop skirt
+  ctx.save();
+  ctx.translate(pxU * 0.35, pxU * 0.42);
+  tracePolyWorldToChunk(ctx, layout.boundaryPolygon, chunk, pxU);
+  ctx.strokeStyle = 'rgba(9, 9, 13, 0.56)';
+  ctx.lineWidth = pxU * 1.45;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+
   ctx.save();
   tracePolyWorldToChunk(ctx, layout.boundaryPolygon, chunk, pxU);
-  ctx.strokeStyle = 'rgba(10, 13, 22, 0.68)';
-  ctx.lineWidth = pxU * 1.15;
+  ctx.strokeStyle = isSteelFlesh
+    ? 'rgba(74, 222, 128, 0.28)'
+    : isDollhouse
+      ? 'rgba(216, 180, 254, 0.28)'
+      : isHospital
+        ? 'rgba(147, 197, 253, 0.26)'
+        : 'rgba(203, 213, 245, 0.28)';
+  ctx.lineWidth = pxU * 0.32;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 3.2;
   ctx.stroke();
   ctx.restore();
 
@@ -1426,9 +2253,33 @@ export function drawStandaloneGroundLayers(
     drawStandaloneBridgeDeck(ctx, bridge, toScreen, worldPx, unitY, simTime);
   }
 
+  if (layout.mistVents && layout.mistVents.length > 0) {
+    for (const vent of layout.mistVents) {
+      drawToxicMistVent(ctx, vent, toScreen, worldPx, unitY, simTime, beatWave);
+    }
+  }
+
+  if (layout.circuitConduits && layout.circuitConduits.length > 0) {
+    for (const conduit of layout.circuitConduits) {
+      drawLiveCircuitConduit(ctx, conduit, toScreen, worldPx, unitY, simTime, beatWave);
+    }
+  }
+
+  if (layout.gravityWells && layout.gravityWells.length > 0) {
+    for (const well of layout.gravityWells) {
+      drawPsychonautGravityWell(ctx, well, toScreen, worldPx, unitY, simTime, beatWave);
+    }
+  }
+
   for (const ob of layout.obstacles) {
     if (ob.role === 'pit') {
-      drawStandaloneMriPit(ctx, ob, toScreen, worldPx, unitY, simTime, beatWave);
+      if (ob.kind === 'gear_crater') {
+        drawStandaloneGearCrater(ctx, ob, toScreen, worldPx, unitY, simTime, beatWave);
+      } else if (ob.kind === 'dragon_core_pit') {
+        drawStandaloneDragonCorePit(ctx, ob, toScreen, worldPx, unitY, simTime, beatWave);
+      } else {
+        drawStandaloneMriPit(ctx, ob, toScreen, worldPx, unitY, simTime, beatWave);
+      }
     }
   }
 }
@@ -1528,9 +2379,9 @@ function drawStandaloneRiver(
 }
 
 /**
- * Draws each straight N-S Sanctuary cobble stone bridge cleanly inside its 4 gargoyle
- * corner posts using the exact `tex_fk_floor` flagstones & `tex_wall_masonry` parapets
- * so stone scale, ink weight, and palette match the courtyard & corner posts 1:1.
+ * Draws each gnarled, hand-inked Gothic Stone Arch Bridge over Feed King's chaotic river
+ * with gently bowed stone approaches, weathered uneven cobble risers, crumbled multi-height
+ * stone parapets, comic crosshatching, and foaming moonlit river eddies.
  */
 function drawStandaloneBridgeDeck(
   ctx: CanvasRenderingContext2D,
@@ -1544,40 +2395,78 @@ function drawStandaloneBridgeDeck(
   const br = toScreen(bridge.xMax, bridge.yMax);
   const bw = br.x - tl.x;
   const bh = br.y - tl.y;
+  const midX = (tl.x + br.x) * 0.5;
+  const midY = (tl.y + br.y) * 0.5;
   const railW = bridge.leftParapet.halfW * 2 * worldPx;
   const outerL = tl.x - railW;
   const outerR = br.x + railW;
   const outerW = outerR - outerL;
   const archDrop = unitY * 1.15;
+  const seed = Math.round(bridge.xMin * 7 + bridge.yMin * 13);
+  const waistBow = Math.min(worldPx * 0.34, bw * 0.06);
+
+  // Helper returning gentle arched/bowed X edge at normalized Y t in [0..1]
+  const leftEdgeAt = (t: number, inset = 0) =>
+    tl.x + inset + Math.sin(t * Math.PI) * waistBow + (hash2D(Math.round(t * 20), seed, 1) - 0.5) * 2.2;
+  const rightEdgeAt = (t: number, inset = 0) =>
+    br.x - inset - Math.sin(t * Math.PI) * waistBow + (hash2D(Math.round(t * 20), seed, 2) - 0.5) * 2.2;
 
   ctx.save();
 
-  // 1. Cast shadow onto black water beneath the stone bridge arch
-  ctx.fillStyle = 'rgba(8, 10, 18, 0.62)';
+  // 1. Irregular inked cast shadow onto black water beneath the stone bridge arch
+  ctx.fillStyle = 'rgba(7, 9, 16, 0.68)';
   ctx.beginPath();
   ctx.ellipse(
-    (outerL + outerR) * 0.5 + worldPx * 0.22,
-    (tl.y + br.y) * 0.5 + unitY * 0.55,
-    outerW * 0.56,
+    midX + worldPx * 0.28,
+    midY + unitY * 0.58,
+    outerW * 0.58,
     bh * 0.52,
-    0,
+    0.04,
     0,
     Math.PI * 2,
   );
   ctx.fill();
 
-  // 2. Stepped stone arch substructure skirt under bridge sides
-  ctx.fillStyle = '#364054';
-  ctx.strokeStyle = '#12151F';
-  ctx.lineWidth = 2.2;
-  ctx.fillRect(outerL, tl.y + unitY * 0.35, outerW, bh - unitY * 0.2);
-  ctx.strokeRect(outerL, tl.y + unitY * 0.35, outerW, bh - unitY * 0.2);
+  // 2. Submerged weathered stone arch abutments & piers jutting into river
+  for (const pierFrac of [0.24, 0.76]) {
+    const py = tl.y + bh * pierFrac;
+    for (const side of [-1, 1]) {
+      const px = side < 0 ? outerL - worldPx * 0.25 : outerR + worldPx * 0.25;
+      ctx.fillStyle = '#313B4F';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px - side * worldPx * 0.2, py - unitY * 0.7);
+      ctx.lineTo(px + side * worldPx * 0.55, py - unitY * 0.25);
+      ctx.lineTo(px + side * worldPx * 0.45, py + unitY * 0.55);
+      ctx.lineTo(px - side * worldPx * 0.2, py + unitY * 0.75);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
 
-  // 3. Walkable Sanctuary cobble bridge deck (exact scale & texture of courtyard flagstones)
+  // 3. Walkable hand-inked arched cobblestone bridge deck
   const deckPat = getPatternForCtx(ctx, 'tex_fk_floor', 'runtime');
+  const traceDeckPath = (expandPx = 0) => {
+    const steps = 10;
+    ctx.beginPath();
+    ctx.moveTo(leftEdgeAt(0, -expandPx), tl.y);
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      ctx.lineTo(leftEdgeAt(t, -expandPx), tl.y + bh * t);
+    }
+    traceHandInkedLine(ctx, leftEdgeAt(1, -expandPx), br.y, rightEdgeAt(1, -expandPx), br.y, seed + 4, 2.5, 16);
+    for (let i = steps - 1; i >= 0; i -= 1) {
+      const t = i / steps;
+      ctx.lineTo(rightEdgeAt(t, -expandPx), tl.y + bh * t);
+    }
+    traceHandInkedLine(ctx, rightEdgeAt(0, -expandPx), tl.y, leftEdgeAt(0, -expandPx), tl.y, seed + 8, 2.5, 16);
+    ctx.closePath();
+  };
+
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(tl.x, tl.y, bw, bh);
+  traceDeckPath(2);
   ctx.clip();
   if (deckPat) {
     const patOrigin = toScreen(0, 0);
@@ -1587,113 +2476,186 @@ function drawStandaloneBridgeDeck(
     ctx.scale(scale, scale * ISO_PITCH);
     ctx.fillStyle = deckPat;
     ctx.fillRect(
-      (tl.x - patOrigin.x) / scale - 8,
-      (tl.y - patOrigin.y) / (scale * ISO_PITCH) - 8,
-      bw / scale + 16,
-      bh / (scale * ISO_PITCH) + 16,
+      (tl.x - patOrigin.x) / scale - 10,
+      (tl.y - patOrigin.y) / (scale * ISO_PITCH) - 10,
+      bw / scale + 20,
+      bh / (scale * ISO_PITCH) + 20,
     );
     ctx.restore();
   } else {
     ctx.fillStyle = '#5B677E';
-    ctx.fillRect(tl.x, tl.y, bw, bh);
+    ctx.fillRect(tl.x - 4, tl.y, bw + 8, bh);
   }
 
-  // Subtle stepped entry stone risers at North & South approaches
+  // Subtle center arch crown highlight & approach shading so bridge reads gently humped in 2.5D
+  const crownGrad = ctx.createLinearGradient(0, tl.y, 0, br.y);
+  crownGrad.addColorStop(0, 'rgba(12, 16, 28, 0.24)');
+  crownGrad.addColorStop(0.45, 'rgba(203, 213, 225, 0.12)');
+  crownGrad.addColorStop(0.55, 'rgba(203, 213, 225, 0.1)');
+  crownGrad.addColorStop(1, 'rgba(12, 16, 28, 0.28)');
+  ctx.fillStyle = crownGrad;
+  ctx.fillRect(tl.x - 6, tl.y, bw + 12, bh);
+
+  // Hand-inked uneven weathered stone step risers at North & South approaches
   const stepCount = 3;
   const stepH = unitY * 0.62;
   for (let s = 0; s < stepCount; s += 1) {
-    const ny = tl.y + s * stepH;
+    const ny = tl.y + (s + 1) * stepH;
     const sy = br.y - (s + 1) * stepH;
-    ctx.fillStyle = s % 2 === 0 ? 'rgba(203, 213, 225, 0.14)' : 'rgba(15, 23, 42, 0.18)';
-    ctx.fillRect(tl.x, ny, bw, stepH);
-    ctx.fillRect(tl.x, sy, bw, stepH);
-    ctx.strokeStyle = '#12151F';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.moveTo(tl.x, ny + stepH);
-    ctx.lineTo(br.x, ny + stepH);
-    ctx.moveTo(tl.x, sy);
-    ctx.lineTo(br.x, sy);
+    traceHandInkedLine(ctx, tl.x, ny, br.x, ny, seed + 20 + s, 2.2, 14, true);
+    ctx.stroke();
+    ctx.beginPath();
+    traceHandInkedLine(ctx, tl.x, sy, br.x, sy, seed + 40 + s, 2.2, 14, true);
+    ctx.stroke();
+
+    // Small chipped cobble cracks on bridge surface
+    const cx = tl.x + bw * (0.25 + s * 0.26);
+    ctx.strokeStyle = 'rgba(9, 9, 13, 0.62)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx, ny - stepH * 0.4);
+    ctx.lineTo(cx + 6, ny);
+    ctx.moveTo(br.x - (cx - tl.x), sy);
+    ctx.lineTo(br.x - (cx - tl.x) - 5, sy + stepH * 0.45);
+    ctx.stroke();
+  }
+
+  // Mossy tufts tucked along bridge curb edges
+  ctx.fillStyle = 'rgba(84, 108, 62, 0.72)';
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 1.3;
+  for (let m = 0; m < 4; m += 1) {
+    const t = 0.2 + m * 0.2;
+    const my = tl.y + bh * t;
+    const mx = m % 2 === 0 ? leftEdgeAt(t, 4) : rightEdgeAt(t, 4);
+    ctx.beginPath();
+    ctx.ellipse(mx, my, worldPx * 0.28, unitY * 0.18, 0.25 * (m - 1), 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
   }
   ctx.restore();
 
-  // Crisp inner deck curb shadow beside side parapets
-  ctx.strokeStyle = 'rgba(15, 20, 32, 0.55)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(tl.x, tl.y);
-  ctx.lineTo(tl.x, br.y);
-  ctx.moveTo(br.x, tl.y);
-  ctx.lineTo(br.x, br.y);
+  // Heavy #09090D hand-inked curb borders along deck sides
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.4;
+  traceDeckPath(0);
   ctx.stroke();
 
-  // 4. Left & Right Sanctuary Masonry Parapets Spanning Strictly Between Corner Gargoyle Posts
+  // 4. Crumbled, Irregular Stone Parapet Walls Spanning Between Corner Gargoyle Posts
   const wallPat = getPatternForCtx(ctx, 'tex_wall_masonry', 'runtime');
   const railHeightPx = unitY * 1.25;
-  const railTopY = tl.y + unitY * 0.45 - railHeightPx;
-  const railBotY = br.y - unitY * 0.45;
+  const railTopY = tl.y + unitY * 0.48 - railHeightPx;
+  const railBotY = br.y - unitY * 0.48;
   const railSpanH = Math.max(12, railBotY - railTopY);
 
-  const drawSideParapet = (rx: number) => {
-    ctx.save();
-    // South end face below coping
-    ctx.fillStyle = '#3C465A';
-    ctx.fillRect(rx, railBotY - railHeightPx * 0.5, railW, railHeightPx * 0.6);
+  const drawOrganicBridgeParapet = (isLeft: boolean) => {
+    const blocks = 6;
+    const blockH = railSpanH / blocks;
+    const baseSeed = seed + (isLeft ? 101 : 202);
+    for (let b = 0; b < blocks; b += 1) {
+      const t0 = b / blocks;
+      const t1 = (b + 1) / blocks;
+      const tm = (t0 + t1) * 0.5;
+      const y0 = railTopY + b * blockH;
+      const y1 = y0 + blockH;
+      // Vary stone block height & chipped width so parapet looks authentically hand-built & ruined
+      const crumbleLift = (hash2D(b, baseSeed, 3) - 0.45) * unitY * 0.36;
+      const extraW = (hash2D(b, baseSeed, 7) - 0.4) * 3.5;
+      const edgeX = isLeft ? leftEdgeAt(tm, 0) - railW : rightEdgeAt(tm, 0);
+      const bx0 = edgeX - (isLeft ? extraW : 0);
+      const bx1 = edgeX + railW + (isLeft ? 0 : extraW);
+      const by0 = y0 + crumbleLift;
+      const by1 = y1 + (b < blocks - 1 ? (hash2D(b + 1, baseSeed, 3) - 0.45) * unitY * 0.2 : 0);
 
-    // Top stone parapet rail filled with Sanctuary masonry
-    ctx.beginPath();
-    ctx.rect(rx, railTopY, railW, railSpanH);
-    ctx.clip();
-    if (wallPat) {
-      const origin = toScreen(0, 0);
-      const scale = worldPx / CHUNK_PX_PER_UNIT;
       ctx.save();
-      ctx.translate(origin.x, origin.y);
-      ctx.scale(scale, scale * ISO_PITCH);
-      ctx.fillStyle = wallPat;
-      ctx.fillRect(
-        (rx - origin.x) / scale - 8,
-        (railTopY - origin.y) / (scale * ISO_PITCH) - 8,
-        railW / scale + 16,
-        railSpanH / (scale * ISO_PITCH) + 16,
-      );
-      ctx.restore();
-    } else {
-      ctx.fillStyle = '#626F87';
-      ctx.fillRect(rx, railTopY, railW, railSpanH);
-    }
-
-    // Beveled bright coping highlight + stone block ticks along parapet length
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.18)';
-    ctx.fillRect(rx + 2, railTopY + 2, railW * 0.45, railSpanH - 4);
-    ctx.strokeStyle = '#12151F';
-    ctx.lineWidth = 1.5;
-    const courseStep = worldPx * 1.45;
-    for (let cy = railTopY + courseStep; cy < railBotY - 6; cy += courseStep) {
       ctx.beginPath();
-      ctx.moveTo(rx, cy);
-      ctx.lineTo(rx + railW, cy);
-      ctx.stroke();
-    }
-    ctx.restore();
+      ctx.moveTo(bx0, by0);
+      traceHandInkedLine(ctx, bx0, by0, bx1, by0, baseSeed + b * 5, 1.8, 10);
+      traceHandInkedLine(ctx, bx1, by0, bx1, by1, baseSeed + b * 5 + 1, 2.0, 12);
+      traceHandInkedLine(ctx, bx1, by1, bx0, by1, baseSeed + b * 5 + 2, 1.8, 10);
+      traceHandInkedLine(ctx, bx0, by1, bx0, by0, baseSeed + b * 5 + 3, 2.0, 12);
+      ctx.closePath();
 
-    // Crisp outer Sanctuary #12151F comic ink border around parapet
-    ctx.strokeStyle = '#12151F';
-    ctx.lineWidth = 2.4;
-    ctx.strokeRect(rx, railTopY, railW, railSpanH);
+      ctx.save();
+      ctx.clip();
+      if (wallPat) {
+        const origin = toScreen(0, 0);
+        const scale = worldPx / CHUNK_PX_PER_UNIT;
+        ctx.save();
+        ctx.translate(origin.x, origin.y);
+        ctx.scale(scale, scale * ISO_PITCH);
+        ctx.fillStyle = wallPat;
+        ctx.fillRect(
+          (bx0 - origin.x) / scale - 8,
+          (by0 - origin.y) / (scale * ISO_PITCH) - 8,
+          (bx1 - bx0) / scale + 16,
+          (by1 - by0) / (scale * ISO_PITCH) + 16,
+        );
+        ctx.restore();
+      } else {
+        ctx.fillStyle = b % 2 === 0 ? '#65728A' : '#58647B';
+        ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+      }
+
+      // Comic bevel highlight & crosshatch right shadow
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.16)';
+      ctx.fillRect(bx0 + 1, by0 + 1, (bx1 - bx0) * 0.42, by1 - by0 - 2);
+      drawComicCrosshatch(ctx, bx0 + (bx1 - bx0) * 0.55, by0, (bx1 - bx0) * 0.45, by1 - by0, 6, 0.34);
+      ctx.restore();
+
+      // Heavy #09090D hand-inked comic block outline
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Occasional mossy cap hanging over broken parapet block
+      if ((b + (isLeft ? 0 : 1)) % 3 === 1) {
+        ctx.fillStyle = '#556B41';
+        ctx.strokeStyle = '#09090D';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(
+          (bx0 + bx1) * 0.5,
+          by0 + (by1 - by0) * 0.35,
+          railW * 0.45,
+          unitY * 0.24,
+          isLeft ? 0.3 : -0.3,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   };
 
-  drawSideParapet(outerL);
-  drawSideParapet(br.x);
+  drawOrganicBridgeParapet(true);
+  drawOrganicBridgeParapet(false);
 
-  // 5. Animated moonlit water ripple lapping bridge stone piers
-  const foamPulse = 0.55 + 0.45 * Math.sin(simTime * 3.0 + bridge.xMin);
-  ctx.strokeStyle = `rgba(186, 230, 253, ${(0.24 * foamPulse).toFixed(2)})`;
-  ctx.lineWidth = Math.max(1.4, worldPx * 0.055);
+  // 5. Animated moonlit + subtle violet-cyan swirling river eddies lapping the bridge piers
+  const foamPulse = 0.55 + 0.45 * Math.sin(simTime * 3.1 + bridge.xMin);
+  ctx.strokeStyle = `rgba(186, 230, 253, ${(0.28 * foamPulse).toFixed(2)})`;
+  ctx.lineWidth = Math.max(1.5, worldPx * 0.06);
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(outerL - worldPx * 0.15, (tl.y + br.y) * 0.5 + archDrop);
-  ctx.lineTo(outerR + worldPx * 0.15, (tl.y + br.y) * 0.5 + archDrop);
+  ctx.moveTo(outerL - worldPx * 0.45, midY + archDrop - unitY * 0.25);
+  ctx.quadraticCurveTo(
+    outerL - worldPx * 0.85,
+    midY + archDrop + unitY * 0.15,
+    outerL - worldPx * 0.2,
+    midY + archDrop + unitY * 0.48,
+  );
+  ctx.moveTo(outerR + worldPx * 0.45, midY + archDrop - unitY * 0.2);
+  ctx.quadraticCurveTo(
+    outerR + worldPx * 0.85,
+    midY + archDrop + unitY * 0.2,
+    outerR + worldPx * 0.25,
+    midY + archDrop + unitY * 0.52,
+  );
   ctx.stroke();
 
   ctx.restore();
@@ -1770,8 +2732,441 @@ function drawStandaloneMriPit(
   ctx.restore();
 }
 
+/**
+ * Draws a Cursery Rhymez Snapping Wind-Up Gear Crater: splintered gothic floorboards opening onto
+ * interlocking spinning brass clockwork cogs and swirling toxic lime mist.
+ */
+function drawStandaloneGearCrater(
+  ctx: CanvasRenderingContext2D,
+  ob: LevelObstacleSpec,
+  toScreen: (wx: number, wy: number) => { x: number; y: number },
+  worldPx: number,
+  unitY: number,
+  simTime: number,
+  beatWave: number,
+): void {
+  const poly = ob.polygon ?? [];
+  if (poly.length < 3) return;
+  const pts = poly.map((p) => toScreen(p.x, p.y));
+  const center = toScreen(ob.x, ob.y);
+  const rx = ob.halfW * worldPx;
+  const ry = ob.halfH * unitY;
+
+  ctx.save();
+  // Splintered wood fracture lines radiating from crater rim
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i < pts.length; i += 1) {
+    const p = pts[i];
+    const dx = p.x - center.x;
+    const dy = p.y - center.y;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + dx * (i % 2 === 0 ? 0.24 : 0.13), p.y + dy * (i % 2 === 0 ? 0.22 : 0.13));
+    ctx.stroke();
+  }
+
+  // Deep pit fill clipped to jagged crater polygon
+  ctx.save();
+  ctx.beginPath();
+  pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.fillStyle = '#0A0612';
+  ctx.fill();
+  ctx.clip();
+
+  // Toxic mist texture glow inside chasm depth
+  const mistPat = getPatternForCtx(ctx, 'tex_dh_toxic_mist', 'runtime');
+  if (mistPat) {
+    ctx.save();
+    ctx.globalAlpha = 0.44;
+    ctx.translate(center.x - rx, center.y - ry);
+    ctx.fillStyle = mistPat;
+    ctx.fillRect(0, 0, rx * 2, ry * 2);
+    ctx.restore();
+  }
+
+  // Interlocking animated brass wind-up gears inside the floor pit
+  const drawGear = (gx: number, gy: number, gr: number, teeth: number, rot: number, fill: string) => {
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.scale(1, ISO_PITCH);
+    ctx.rotate(rot);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let t = 0; t < teeth * 2; t += 1) {
+      const a = (t / (teeth * 2)) * Math.PI * 2;
+      const rad = t % 2 === 0 ? gr : gr * 0.76;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (t === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0A0612';
+    ctx.beginPath();
+    ctx.arc(0, 0, gr * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawGear(center.x - rx * 0.26, center.y + ry * 0.06, rx * 0.42, 10, simTime * 1.15, '#92672A');
+  drawGear(center.x + rx * 0.28, center.y - ry * 0.04, rx * 0.32, 8, -simTime * 1.55 + 0.3, '#B48336');
+  drawGear(center.x + rx * 0.04, center.y + ry * 0.32, rx * 0.22, 6, simTime * 2.1, '#785020');
+
+  // Inner toxic lime rim shadow & VHS spark flash
+  ctx.strokeStyle = `rgba(132, 204, 22, ${(0.38 + beatWave * 0.24).toFixed(2)})`;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+
+  // Heavy hand-inked splintered wood lip around pit border
+  ctx.beginPath();
+  pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.strokeStyle = '#573B28';
+  ctx.lineWidth = 4.6;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Draws a walkable Cursery Rhymez Toxic Nursery Mist Vent grate pulsing lime spores & arcane wisps.
+ */
+function drawToxicMistVent(
+  ctx: CanvasRenderingContext2D,
+  vent: MistVentZoneSpec,
+  toScreen: (wx: number, wy: number) => { x: number; y: number },
+  worldPx: number,
+  unitY: number,
+  simTime: number,
+  beatWave: number,
+): void {
+  const sp = toScreen(vent.x, vent.y);
+  const rx = vent.radius * worldPx;
+  const ry = vent.radius * unitY;
+  const pulse = 0.8 + 0.2 * Math.sin(simTime * 3.8 + vent.x * 0.3);
+
+  ctx.save();
+  // Recessed dark iron nursery grate beneath the swirling mist
+  ctx.fillStyle = 'rgba(11, 16, 14, 0.72)';
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y, rx * 0.62, ry * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Iron grate bars
+  ctx.strokeStyle = '#33413B';
+  ctx.lineWidth = 2.0;
+  for (let b = -2; b <= 2; b += 1) {
+    const bx = sp.x + b * rx * 0.18;
+    ctx.beginPath();
+    ctx.moveTo(bx, sp.y - ry * 0.46);
+    ctx.lineTo(bx, sp.y + ry * 0.46);
+    ctx.stroke();
+  }
+
+  // Swirling toxic lime mist aura & expanding spore ring
+  drawCachedGlow(
+    ctx,
+    'dh_toxic_lime',
+    [
+      [0, 'rgba(132, 204, 22, 0.68)'],
+      [0.52, 'rgba(168, 85, 247, 0.26)'],
+      [1, 'rgba(132, 204, 22, 0)'],
+    ],
+    sp.x,
+    sp.y,
+    rx * 1.12 * pulse,
+    ry * 1.12 * pulse,
+    0.42 + beatWave * 0.14,
+  );
+
+  // Dashed hand-inked hazard boundary ring so players clearly read kiting zone radius
+  ctx.strokeStyle = `rgba(132, 204, 22, ${(0.44 + beatWave * 0.22).toFixed(2)})`;
+  ctx.lineWidth = 2.0;
+  ctx.setLineDash([8, 6]);
+  ctx.lineDashOffset = -simTime * 18;
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Drifting toxic spore droplets
+  for (let p = 0; p < 4; p += 1) {
+    const phase = (simTime * 0.55 + p * 0.25 + vent.y * 0.1) % 1;
+    const ang = simTime * 1.1 + p * 1.57;
+    const px = sp.x + Math.cos(ang) * rx * (0.25 + phase * 0.55);
+    const py = sp.y + Math.sin(ang) * ry * 0.45 - phase * unitY * 1.3;
+    ctx.fillStyle = `rgba(163, 230, 53, ${(Math.sin(phase * Math.PI) * 0.72).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(1.8, worldPx * 0.08 * (1 - phase * 0.4)), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws the Steel & Flesh central Molten Dragon-Core Conduit Pit using the bespoke
+ * sunken reactor sprite plus crimson-emerald molten dragon embers & VHS lightning arcs.
+ */
+function drawStandaloneDragonCorePit(
+  ctx: CanvasRenderingContext2D,
+  ob: LevelObstacleSpec,
+  toScreen: (wx: number, wy: number) => { x: number; y: number },
+  worldPx: number,
+  unitY: number,
+  simTime: number,
+  beatWave: number,
+): void {
+  const poly = ob.polygon ?? [];
+  if (poly.length < 3) return;
+  const pts = poly.map((p) => toScreen(p.x, p.y));
+  const center = toScreen(ob.x, ob.y);
+  const pitSprite = getProp('sf_dragon_core_pit');
+
+  ctx.save();
+  // Scorched steel radial fracture lines around reactor rim
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.4;
+  for (let i = 0; i < pts.length; i += 1) {
+    const p = pts[i];
+    const dx = p.x - center.x;
+    const dy = p.y - center.y;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + dx * (i % 2 === 0 ? 0.25 : 0.14), p.y + dy * (i % 2 === 0 ? 0.22 : 0.14));
+    ctx.stroke();
+  }
+
+  if (pitSprite) {
+    const drawW = ob.halfW * 2.26 * worldPx;
+    const drawH = ob.halfH * 2.34 * unitY;
+    ctx.drawImage(pitSprite, center.x - drawW * 0.5, center.y - drawH * 0.52, drawW, drawH);
+  } else {
+    ctx.beginPath();
+    pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fillStyle = '#2A0B0E';
+    ctx.fill();
+    ctx.strokeStyle = '#22C55E';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // Pulsing crimson-emerald Dragon-Core glow synced to the 136 BPM track beat
+  const pulse = 0.8 + 0.2 * Math.sin(simTime * 5.2);
+  drawCachedGlow(
+    ctx,
+    'sf_dragon_core_glow',
+    [
+      [0, 'rgba(74, 222, 128, 0.82)'],
+      [0.45, 'rgba(239, 68, 68, 0.54)'],
+      [0.82, 'rgba(153, 27, 27, 0.18)'],
+      [1, 'rgba(0, 0, 0, 0)'],
+    ],
+    center.x,
+    center.y + unitY * 0.15,
+    ob.halfW * worldPx * 0.95 * pulse,
+    ob.halfH * unitY * 0.92 * pulse,
+    0.42 + beatWave * 0.16,
+  );
+
+  // Crackling emerald-crimson voltage arcs & rising molten dragon embers
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (let s = 0; s < 3; s += 1) {
+    const wave = Math.sin(simTime * 13.5 + s * 2.3) * Math.cos(simTime * 5.8 + s);
+    if (wave > 0.1) {
+      const a1 = toScreen(ob.x - 2.6 + s * 1.1, ob.y - 1.0 + s * 0.7);
+      const a2 = toScreen(ob.x + 2.2 - s * 0.8, ob.y + 1.1 - s * 0.6);
+      const midX = (a1.x + a2.x) * 0.5 + Math.sin(simTime * 31 + s) * worldPx * 0.42;
+      const midY = (a1.y + a2.y) * 0.5 + Math.cos(simTime * 27 + s) * unitY * 0.36;
+      ctx.strokeStyle =
+        s === 1
+          ? `rgba(239, 68, 68, ${(wave * 0.78).toFixed(2)})`
+          : `rgba(74, 222, 128, ${(wave * 0.82).toFixed(2)})`;
+      ctx.lineWidth = Math.max(1.6, worldPx * 0.06);
+      ctx.beginPath();
+      ctx.moveTo(a1.x, a1.y);
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(a2.x, a2.y);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws a Tape 04 Live Circuit Conduit voltage strip inlaid into the steel floor grating.
+ * Alternates charge/surge live on the 136 BPM rhythm so players can read and kite enemies onto active rails.
+ */
+function drawLiveCircuitConduit(
+  ctx: CanvasRenderingContext2D,
+  conduit: CircuitConduitSpec,
+  toScreen: (wx: number, wy: number) => { x: number; y: number },
+  worldPx: number,
+  unitY: number,
+  simTime: number,
+  beatWave: number,
+): void {
+  const p1 = toScreen(conduit.x1, conduit.y1);
+  const p2 = toScreen(conduit.x2, conduit.y2);
+  // 136 BPM = 2.2667 beats/sec; alternate every 4 beats (~1.76s half-cycle) for clear tactical timing
+  const beatCycle = Math.floor(simTime * (136 / 60) * 0.25 + conduit.phaseOffset);
+  const isLive = beatCycle % 2 === 0;
+  const subFrac = (simTime * (136 / 60) * 0.25 + conduit.phaseOffset) % 1;
+  const isTelegraph = !isLive && subFrac > 0.72;
+  const stripW = conduit.halfWidth * 2 * worldPx * 0.78;
+
+  ctx.save();
+  ctx.lineCap = 'butt';
+  // Recessed dark steel conduit channel with heavy #09090D border
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = stripW + 6;
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.stroke();
+
+  ctx.strokeStyle = isLive ? '#102A1D' : '#141B19';
+  ctx.lineWidth = stripW;
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.stroke();
+
+  // Inner conductor copper/emerald rails
+  ctx.strokeStyle = isLive
+    ? `rgba(74, 222, 128, ${(0.72 + beatWave * 0.26).toFixed(2)})`
+    : isTelegraph
+      ? `rgba(239, 68, 68, ${(0.5 + beatWave * 0.35).toFixed(2)})`
+      : 'rgba(34, 197, 94, 0.22)';
+  ctx.lineWidth = Math.max(2.4, stripW * 0.24);
+  ctx.setLineDash(isLive ? [] : [14, 10]);
+  ctx.lineDashOffset = -simTime * (isLive ? 48 : 18);
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Jagged neon emerald lightning bolt crackling down live conduit
+  if (isLive) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(134, 239, 172, ${(0.78 + beatWave * 0.2).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.8, worldPx * 0.07);
+    ctx.beginPath();
+    const segs = 10;
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let i = 0; i <= segs; i += 1) {
+      const t = i / segs;
+      const jitter =
+        i === 0 || i === segs
+          ? 0
+          : Math.sin(simTime * 36 + i * 3.7 + conduit.phaseOffset) * stripW * 0.34;
+      const bx = p1.x + dx * t + nx * jitter;
+      const by = p1.y + dy * t + ny * jitter;
+      if (i === 0) ctx.moveTo(bx, by);
+      else ctx.lineTo(bx, by);
+    }
+    ctx.stroke();
+  }
+
+  // Riveted end-caps on both ends of the conduit strip
+  for (const pt of [p1, p2]) {
+    ctx.fillStyle = isLive ? '#22C55E' : isTelegraph ? '#EF4444' : '#33413B';
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(pt.x, pt.y, stripW * 0.38, Math.max(5, unitY * 0.34), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws a Tape 04 Psychonaut Gravity Well: concentric warping emerald cosmic rings
+ * slowing & pulling entities slightly inward toward a black-hole eye.
+ */
+function drawPsychonautGravityWell(
+  ctx: CanvasRenderingContext2D,
+  well: GravityWellZoneSpec,
+  toScreen: (wx: number, wy: number) => { x: number; y: number },
+  worldPx: number,
+  unitY: number,
+  simTime: number,
+  beatWave: number,
+): void {
+  const sp = toScreen(well.x, well.y);
+  const rx = well.radius * worldPx;
+  const ry = well.radius * unitY;
+  const pulse = 0.88 + 0.12 * Math.sin(simTime * 4.2 + well.x * 0.25);
+
+  ctx.save();
+  // Dark cosmic gravity core eye
+  drawCachedGlow(
+    ctx,
+    'sf_grav_well_emerald',
+    [
+      [0, 'rgba(3, 12, 8, 0.86)'],
+      [0.34, 'rgba(34, 197, 94, 0.44)'],
+      [0.72, 'rgba(74, 222, 128, 0.16)'],
+      [1, 'rgba(0, 0, 0, 0)'],
+    ],
+    sp.x,
+    sp.y,
+    rx * 1.08 * pulse,
+    ry * 1.08 * pulse,
+    0.72 + beatWave * 0.14,
+  );
+
+  // Orbiting concentric neon-emerald frequency warp rings
+  for (let r = 0; r < 3; r += 1) {
+    const phase = (1 - ((simTime * 0.52 + r * 0.33) % 1));
+    const crx = rx * (0.24 + phase * 0.72);
+    const cry = ry * (0.24 + phase * 0.72);
+    const alpha = Math.sin(phase * Math.PI) * (0.64 + beatWave * 0.2);
+    ctx.strokeStyle = `rgba(74, 222, 128, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.5, worldPx * 0.055);
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y, crx, cry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Dashed outer gravity boundary ring
+  ctx.strokeStyle = `rgba(34, 197, 94, ${(0.5 + beatWave * 0.22).toFixed(2)})`;
+  ctx.lineWidth = 2.0;
+  ctx.setLineDash([10, 7]);
+  ctx.lineDashOffset = simTime * 22;
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
 export interface DecorativeDepthProp {
-  kind: 'brazier' | 'crash_cart' | 'sw_arch_doorway' | 'twisted_tree';
+  kind: 'brazier' | 'crash_cart' | 'sw_arch_doorway' | 'twisted_tree' | 'humpty_arch_doorway';
   x: number;
   y: number;
   phase: number;
@@ -1798,9 +3193,18 @@ const FATEFUL_DECOR_PROPS: ReadonlyArray<DecorativeDepthProp> = [
   { kind: 'sw_arch_doorway', x: -29.5, y: 12.5, phase: 0, scale: 1.0 },
 ];
 
+const DOLLHOUSE_DECOR_PROPS: ReadonlyArray<DecorativeDepthProp> = [
+  // Humpty's Cracked Brick Nursery Wall Archway seated cleanly inside the wide West Nursery opening
+  { kind: 'humpty_arch_doorway', x: -19.5, y: 0.8, phase: 0, scale: 0.96 },
+];
+
+const STEELFLESH_DECOR_PROPS: ReadonlyArray<DecorativeDepthProp> = [];
+
 export function getDecorativeDepthProps(
   layout: HandcraftedLevelLayout,
 ): ReadonlyArray<DecorativeDepthProp> {
+  if (layout.renderMode === 'painted_steel_and_flesh') return STEELFLESH_DECOR_PROPS;
+  if (layout.renderMode === 'painted_dollhouse') return DOLLHOUSE_DECOR_PROPS;
   return layout.renderMode === 'painted_clifftop'
     ? FEED_KING_DECOR_PROPS
     : FATEFUL_DECOR_PROPS;
@@ -1818,8 +3222,10 @@ export function drawDecorativeDepthProp(
   const sp = toScreen(prop.x, prop.y);
   const sMult = prop.scale ?? 1.0;
 
-  const occludeDist = prop.kind === 'sw_arch_doorway' ? 3.8 : 2.2;
-  const occludeWidth = prop.kind === 'sw_arch_doorway' ? 5.2 : 1.8;
+  const occludeDist =
+    prop.kind === 'sw_arch_doorway' || prop.kind === 'humpty_arch_doorway' ? 3.8 : 2.2;
+  const occludeWidth =
+    prop.kind === 'sw_arch_doorway' || prop.kind === 'humpty_arch_doorway' ? 5.2 : 1.8;
 
   const occlude =
     heroPos.y < prop.y &&
@@ -1880,6 +3286,17 @@ export function drawDecorativeDepthProp(
       ctx.fill();
       ctx.drawImage(swArchSprite, sp.x - aw * 0.5, sp.y - ah * 0.8, aw, ah);
     }
+  } else if (prop.kind === 'humpty_arch_doorway') {
+    const humptySprite = getProp('dh_humpty_arch');
+    if (humptySprite) {
+      const aw = worldPx * 7.8 * sMult;
+      const ah = aw * (humptySprite.height / Math.max(1, humptySprite.width));
+      ctx.fillStyle = 'rgba(10, 8, 18, 0.54)';
+      ctx.beginPath();
+      ctx.ellipse(sp.x + worldPx * 0.16, sp.y + unitY * 0.3, aw * 0.44, unitY * 0.68, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(humptySprite, sp.x - aw * 0.5, sp.y - ah * 0.78, aw, ah);
+    }
   } else if (prop.kind === 'twisted_tree') {
     const treeSprite = getProp('fk_twisted_tree');
     if (treeSprite) {
@@ -1897,7 +3314,7 @@ export function drawDecorativeDepthProp(
 }
 
 /**
- * Live Sanctuary-calibrated warm lantern light pools, storm window glow & rain ripples.
+ * Live Sanctuary-calibrated warm lantern light pools, storm window glow, dollhouse moonlit mist & beat-pulses.
  */
 export function drawPaintedArenaDynamicOverlay(
   ctx: CanvasRenderingContext2D,
@@ -1906,13 +3323,176 @@ export function drawPaintedArenaDynamicOverlay(
   beatWave: number,
   toScreen?: (wx: number, wy: number) => { x: number; y: number },
   worldPx = 38,
-  activeTrackId?: string,
 ): void {
   if (!toScreen) return;
   const unitY = worldPx * ISO_PITCH;
   ctx.save();
 
-  if (layout.renderMode === 'painted_clifftop') {
+  if (layout.renderMode === 'painted_steel_and_flesh') {
+    // 1. Beat-synced (136 BPM) emerald circuit floor pulses around Server Monoliths & Psychonaut Console
+    const circuitNodes: ReadonlyArray<readonly [number, number, number]> = [
+      [-10.8, -7.8, 0.0],
+      [10.8, -7.8, 1.5],
+      [-10.8, 9.2, 3.0],
+      [10.8, 9.2, 4.5],
+      [33.0, -0.5, 2.2],
+      [-35.2, -6.8, 0.8],
+      [0.0, -17.8, 1.1],
+    ];
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [nx, ny, ph] of circuitNodes) {
+      const np = toScreen(nx, ny);
+      const flick = 0.82 + 0.18 * Math.sin(simTime * 9.0 + ph);
+      drawCachedGlow(
+        ctx,
+        'sf_emerald_pulse',
+        [
+          [0, 'rgba(74, 222, 128, 0.68)'],
+          [0.5, 'rgba(34, 197, 94, 0.24)'],
+          [1, 'rgba(0, 0, 0, 0)'],
+        ],
+        np.x,
+        np.y,
+        worldPx * 4.6 * flick,
+        unitY * 3.4 * flick,
+        0.18 * flick + beatWave * 0.12,
+      );
+    }
+
+    // 2. Crackling emerald VHS lightning arcs snapping across central Server Monoliths on beat peaks
+    if (beatWave > 0.62) {
+      const arcPairs: ReadonlyArray<readonly [number, number, number, number]> = [
+        [-10.8, -7.8, 10.8, -7.8],
+        [-10.8, 9.2, 10.8, 9.2],
+        [-10.8, -7.8, 0.0, 0.6],
+        [10.8, -7.8, 0.0, 0.6],
+      ];
+      const idx = Math.floor(simTime * 4.5) % arcPairs.length;
+      const [ax1, ay1, ax2, ay2] = arcPairs[idx];
+      const s1 = toScreen(ax1, ay1);
+      const s2 = toScreen(ax2, ay2);
+      ctx.strokeStyle = `rgba(74, 222, 128, ${((beatWave - 0.5) * 0.85).toFixed(2)})`;
+      ctx.lineWidth = Math.max(1.5, worldPx * 0.055);
+      ctx.beginPath();
+      for (let k = 0; k <= 7; k += 1) {
+        const t = k / 7;
+        const jx = k === 0 || k === 7 ? 0 : Math.sin(simTime * 41 + k * 5.2) * worldPx * 0.32;
+        const jy = k === 0 || k === 7 ? 0 : Math.cos(simTime * 37 + k * 4.1) * unitY * 0.28;
+        const px = s1.x + (s2.x - s1.x) * t + jx;
+        const py = s1.y + (s2.y - s1.y) * t + jy;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // 3. Rising crimson dragon embers drifting upward across the Cyber-Forge Spire
+    for (let e = 0; e < 10; e += 1) {
+      const life = (simTime * (0.32 + (e % 3) * 0.08) + e * 0.13) % 1;
+      const exW = -36 + ((e * 17.3) % 72) + Math.sin(simTime * 1.4 + e) * 2.4;
+      const eyW = 20 - life * 40;
+      const ep = toScreen(exW, eyW);
+      const ea = Math.sin(life * Math.PI) * (0.65 + beatWave * 0.25);
+      ctx.fillStyle =
+        e % 3 === 0
+          ? `rgba(74, 222, 128, ${ea.toFixed(2)})`
+          : `rgba(239, 68, 68, ${ea.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(ep.x, ep.y, Math.max(1.6, worldPx * 0.062 * (1 - life * 0.35)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (layout.renderMode === 'painted_dollhouse') {
+    // 1. Purple moonlight shafts pouring from northern attic windows
+    const atticWindows: ReadonlyArray<readonly [number, number]> = [
+      [-32.0, -18.5],
+      [-21.0, -18.5],
+      [21.0, -18.5],
+      [33.0, -18.5],
+      [-19.5, 0.5],
+    ];
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [wx, wy] of atticWindows) {
+      const sp = toScreen(wx, wy);
+      drawCachedGlow(
+        ctx,
+        'arcane_purple',
+        GLOW_ARCANE_PURPLE,
+        sp.x,
+        sp.y,
+        worldPx * 5.2,
+        unitY * 3.8,
+        0.18 + beatWave * 0.08,
+      );
+    }
+
+    // 2. Eerie lime & amber lantern glows around the Pumpkin Cages and Music-Box Crib
+    const dollGlows: ReadonlyArray<readonly [number, number, number]> = [
+      [-24.5, -15.5, 0.4],
+      [37.5, 9.0, 2.2],
+      [0.0, 0.5, 1.1],
+    ];
+    for (const [gx, gy, ph] of dollGlows) {
+      const gp = toScreen(gx, gy);
+      const flick = 0.86 + 0.14 * Math.sin(simTime * 8.4 + ph);
+      drawCachedGlow(
+        ctx,
+        'dh_lime_aura',
+        [
+          [0, 'rgba(132, 204, 22, 0.62)'],
+          [0.5, 'rgba(168, 85, 247, 0.24)'],
+          [1, 'rgba(0, 0, 0, 0)'],
+        ],
+        gp.x,
+        gp.y,
+        worldPx * 4.5 * flick,
+        unitY * 3.6 * flick,
+        0.22 * flick + beatWave * 0.06,
+      );
+    }
+    ctx.restore();
+
+    // 3. Sweeping ticking clockwork shadow hand radiating gently from the East Cuckoo Clock Tower
+    const clockCenter = toScreen(31.5, -3.5);
+    const tickStep = Math.floor(simTime * 2.2) * (Math.PI / 6);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(9, 9, 13, 0.34)';
+    ctx.lineWidth = Math.max(3, worldPx * 0.18);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(clockCenter.x, clockCenter.y);
+    ctx.lineTo(
+      clockCenter.x + Math.cos(tickStep) * worldPx * 9.5,
+      clockCenter.y + Math.sin(tickStep) * unitY * 8.2,
+    );
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Drifting translucent lime nursery mist tendrils across the floorboards
+    ctx.save();
+    for (let m = 0; m < 5; m += 1) {
+      const driftX = ((simTime * (1.2 + m * 0.25) + m * 21) % 86) - 43;
+      const driftY = -14 + m * 8 + Math.sin(simTime * 0.7 + m) * 2.2;
+      const mp = toScreen(driftX, driftY);
+      drawCachedGlow(
+        ctx,
+        'dh_mist_cloud',
+        [
+          [0, 'rgba(132, 204, 22, 0.16)'],
+          [0.6, 'rgba(168, 85, 247, 0.08)'],
+          [1, 'rgba(0, 0, 0, 0)'],
+        ],
+        mp.x,
+        mp.y,
+        worldPx * 6.8,
+        unitY * 3.2,
+        0.55 + beatWave * 0.16,
+      );
+    }
+    ctx.restore();
+  } else if (layout.renderMode === 'painted_clifftop') {
     for (const torch of FEED_KING_DECOR_PROPS) {
       if (torch.kind !== 'brazier') continue;
       const tp = toScreen(torch.x, torch.y);
@@ -2017,98 +3597,21 @@ export function drawPaintedArenaDynamicOverlay(
     ctx.fillRect(0, 0, viewW, viewH);
 
     // Subtle analog cassette-accent atmosphere pulse near the arena horizon
-    const effectiveTrackId = activeTrackId || layout.trackId;
-    const biomePack = getBiomeRenderPack(effectiveTrackId);
-    const activeVhs = getVhsProfileForTrack(effectiveTrackId);
-
-    // 1. Hades-style calm floor readability wash (keeps silhouettes & neon attacks razor-sharp)
-    ctx.fillStyle = biomePack.floorReadabilityWash;
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    // 2. Darkest Dungeon heavy-ink edge vignette carving dramatic mood around the viewport
-    const vigGrad = ctx.createRadialGradient(
-      viewW * 0.5,
-      viewH * 0.48,
-      Math.min(viewW, viewH) * 0.28,
-      viewW * 0.5,
-      viewH * 0.5,
-      Math.max(viewW, viewH) * 0.72,
-    );
-    vigGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vigGrad.addColorStop(0.72, 'rgba(5, 4, 10, 0.22)');
-    vigGrad.addColorStop(1, biomePack.inkVignetteColor);
-    ctx.globalAlpha = biomePack.inkVignetteStrength;
-    ctx.fillStyle = vigGrad;
-    ctx.fillRect(0, 0, viewW, viewH);
-    ctx.globalAlpha = 1;
-
-    // 3. Per-biome animated GlitchBorn weather / atmospheric particles (zero-allocation)
-    ctx.save();
-    if (biomePack.weatherKind === 'storm_rain') {
-      ctx.strokeStyle = biomePack.weatherPrimary;
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      for (let i = 0; i < biomePack.weatherCount; i += 1) {
-        const seed = i * 97.13;
-        const rx = ((seed * 31.7 + simTime * 210) % (viewW + 120)) - 60;
-        const ry = ((seed * 19.3 + simTime * 680) % (viewH + 100)) - 50;
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 9, ry + 26);
-      }
-      ctx.stroke();
-    } else if (biomePack.weatherKind === 'nursery_mist') {
-      for (let i = 0; i < biomePack.weatherCount; i += 1) {
-        const seed = i * 53.7;
-        const mx = ((seed * 41.3 + simTime * (14 + (i % 4) * 6)) % (viewW + 180)) - 90;
-        const my = viewH * (0.12 + ((i * 0.19) % 0.82)) + Math.sin(simTime * 0.9 + seed) * 14;
-        const mr = 46 + (i % 4) * 22;
-        ctx.fillStyle = i % 2 === 0 ? biomePack.weatherPrimary : biomePack.weatherSecondary;
-        ctx.beginPath();
-        ctx.arc(mx, my, mr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (biomePack.weatherKind === 'emerald_lightning') {
-      for (let i = 0; i < biomePack.weatherCount; i += 1) {
-        const seed = i * 71.9;
-        const sx = ((seed * 29.1 + Math.sin(simTime * 2.2 + seed) * 32) % viewW + viewW) % viewW;
-        const sy = viewH - (((seed * 43.7 + simTime * (55 + (i % 5) * 18)) % (viewH + 40)));
-        const r = 1.6 + (i % 3) * 0.9;
-        ctx.globalAlpha = 0.55 + beatWave * 0.35;
-        ctx.fillStyle = i % 4 === 0 ? biomePack.weatherSecondary : biomePack.weatherPrimary;
-        ctx.fillRect(sx, sy, r * 1.4, r * 2.4);
-      }
-    } else {
-      // ash_embers (Feed King & default)
-      for (let i = 0; i < biomePack.weatherCount; i += 1) {
-        const seed = i * 61.3;
-        const ex = ((seed * 37.9 + Math.sin(simTime * 1.4 + seed) * 28) % viewW + viewW) % viewW;
-        const ey = viewH - (((seed * 27.1 + simTime * (34 + (i % 4) * 12)) % (viewH + 30)));
-        const r = 1.4 + (i % 3) * 0.8;
-        ctx.globalAlpha = 0.45 + 0.4 * Math.sin(simTime * 4.2 + seed);
-        ctx.fillStyle = i % 3 === 0 ? biomePack.weatherSecondary : biomePack.weatherPrimary;
-        ctx.beginPath();
-        ctx.arc(ex, ey, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-
-    // 4. Beat-synced horizon VHS cassette-accent glow
     ctx.globalCompositeOperation = 'screen';
-    const accentGlowKey = `vhs_tape_grade_${effectiveTrackId}`;
+    const accentGlowKey = `vhs_tape_grade_${layout.trackId}`;
     drawCachedGlow(
       ctx,
       accentGlowKey,
       [
-        [0, `${activeVhs.cassetteAccent}36`],
-        [0.55, `${activeVhs.rgbSplitSecondary}14`],
+        [0, `${vhsProfile.cassetteAccent}36`],
+        [0.55, `${vhsProfile.rgbSplitSecondary}14`],
         [1, 'rgba(0, 0, 0, 0)'],
       ],
       viewW * 0.5,
       viewH * 0.14,
       viewW * 0.62,
       viewH * 0.34,
-      0.14 + beatWave * biomePack.beatPulseAlpha,
+      0.16 + beatWave * 0.04,
     );
     ctx.restore();
   }
@@ -2179,8 +3682,8 @@ export function drawPaintedDepthObstacle(
 }
 
 /**
- * Draws a single rounded/interlocked Sanctuary stone corner pier at a wall vertex or
- * doorway jamb using the exact same masonry texture, course scale, and #12151F ink line.
+ * Draws a gnarled, chipped hand-inked Gothic ruin buttress / corner bastion at a wall vertex
+ * (replacing sterile smooth geometric cylinders with authentic Grim Ink-Comic masonry).
  */
 function drawRoundedCornerPier(
   ctx: CanvasRenderingContext2D,
@@ -2196,28 +3699,60 @@ function drawRoundedCornerPier(
   simTime: number,
 ): void {
   const sp = toScreen(wx, wy);
-  const rx = radiusUnits * worldPx;
+  const seed = Math.round(wx * 19 + wy * 37);
+  const hJitter = isHospital ? 1.0 : 0.88 + hash2D(seed, 5, 11) * 0.32;
+  const rx = radiusUnits * worldPx * (isHospital ? 1.0 : 1.04 + (hash2D(seed, 2, 3) - 0.5) * 0.16);
   const ry = radiusUnits * unitY * 0.88;
-  const pierH = heightPx + unitY * 0.16;
+  const pierH = heightPx * hJitter + unitY * 0.24;
   const topY = sp.y - pierH;
   const texKey: SurfaceTexKey = isHospital ? 'tex_wall_masonry_stormy' : 'tex_wall_masonry';
   const wallPat = getPatternForCtx(ctx, texKey, 'runtime');
 
+  // Build chipped 7-sided irregular stone crown ring (no smooth CAD ellipse!)
+  const ringPts = (cy: number, scale = 1.0): Array<{ x: number; y: number }> => {
+    const out: Array<{ x: number; y: number }> = [];
+    const sides = 8;
+    for (let i = 0; i < sides; i += 1) {
+      const ang = (i / sides) * Math.PI * 2 + 0.18;
+      const chip = isHospital
+        ? 0.96 + hash2D(seed + i, 13, 1) * 0.08
+        : 0.86 + hash2D(seed + i, 17, 4) * 0.26;
+      out.push({
+        x: sp.x + Math.cos(ang) * rx * scale * chip,
+        y: cy + Math.sin(ang) * ry * scale * chip,
+      });
+    }
+    return out;
+  };
+
+  const baseRing = ringPts(sp.y, 1.08);
+  const topRing = ringPts(topY, 1.02);
+
   ctx.save();
 
-  // Contact shadow
-  ctx.fillStyle = 'rgba(10, 12, 20, 0.42)';
+  // Organic inked contact shadow
+  ctx.fillStyle = 'rgba(8, 10, 18, 0.48)';
   ctx.beginPath();
-  ctx.ellipse(sp.x + worldPx * 0.12, sp.y + unitY * 0.14, rx * 1.18, ry * 1.18, 0, 0, Math.PI * 2);
+  baseRing.forEach((p, idx) => {
+    const sx = p.x + worldPx * 0.18;
+    const sy = p.y + unitY * 0.18;
+    if (idx === 0) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  });
+  ctx.closePath();
   ctx.fill();
 
-  // Cylindrical stone drum body
+  // Faceted weathered stone turret drum
+  const leftIdx = 4;
+  const rightIdx = 0;
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(sp.x - rx, topY);
-  ctx.lineTo(sp.x - rx, sp.y);
-  ctx.ellipse(sp.x, sp.y, rx, ry, 0, Math.PI, 0, true);
-  ctx.lineTo(sp.x + rx, topY);
+  ctx.moveTo(topRing[leftIdx].x, topRing[leftIdx].y);
+  traceHandInkedLine(ctx, topRing[leftIdx].x, topRing[leftIdx].y, baseRing[leftIdx].x, baseRing[leftIdx].y, seed + 1, 2.2, 12);
+  for (let i = leftIdx - 1; i >= rightIdx; i -= 1) {
+    ctx.lineTo(baseRing[i].x, baseRing[i].y);
+  }
+  traceHandInkedLine(ctx, baseRing[rightIdx].x, baseRing[rightIdx].y, topRing[rightIdx].x, topRing[rightIdx].y, seed + 2, 2.2, 12);
   ctx.closePath();
   ctx.clip();
 
@@ -2229,64 +3764,97 @@ function drawRoundedCornerPier(
     ctx.scale(scale, scale * ISO_PITCH);
     ctx.fillStyle = wallPat;
     ctx.fillRect(
-      (sp.x - rx - patOrigin.x) / scale - 8,
-      (topY - patOrigin.y) / (scale * ISO_PITCH) - 8,
-      (rx * 2) / scale + 16,
-      (pierH + ry) / (scale * ISO_PITCH) + 16,
+      (sp.x - rx * 1.3 - patOrigin.x) / scale - 8,
+      (topY - ry - patOrigin.y) / (scale * ISO_PITCH) - 8,
+      (rx * 2.6) / scale + 16,
+      (pierH + ry * 2.4) / (scale * ISO_PITCH) + 16,
     );
     ctx.restore();
   } else {
     ctx.fillStyle = isHospital ? '#445066' : '#5F6C82';
-    ctx.fillRect(sp.x - rx, topY, rx * 2, pierH + ry);
+    ctx.fillRect(sp.x - rx * 1.3, topY - ry, rx * 2.6, pierH + ry * 2.4);
   }
 
-  // Cylindrical right-side shading & bottom dark stone plinth
+  // Stark cel-shaded right shadow block + comic crosshatching
   const cylShade = ctx.createLinearGradient(sp.x - rx, 0, sp.x + rx, 0);
-  cylShade.addColorStop(0, 'rgba(203, 213, 225, 0.14)');
-  cylShade.addColorStop(0.55, 'rgba(15, 23, 42, 0.08)');
-  cylShade.addColorStop(1, 'rgba(10, 14, 24, 0.42)');
+  cylShade.addColorStop(0, 'rgba(226, 232, 240, 0.14)');
+  cylShade.addColorStop(0.52, 'rgba(15, 23, 42, 0.08)');
+  cylShade.addColorStop(1, 'rgba(9, 9, 13, 0.56)');
   ctx.fillStyle = cylShade;
-  ctx.fillRect(sp.x - rx, topY, rx * 2, pierH + ry);
+  ctx.fillRect(sp.x - rx * 1.3, topY - ry, rx * 2.6, pierH + ry * 2.4);
+  drawComicCrosshatch(ctx, sp.x, topY, rx * 1.3, pierH + ry, 7, 0.32);
 
-  ctx.fillStyle = 'rgba(14, 18, 30, 0.48)';
-  ctx.fillRect(sp.x - rx, sp.y - pierH * 0.18, rx * 2, pierH * 0.24 + ry);
+  // Horizontal chipped stone course lines + vertical crack
+  ctx.strokeStyle = 'rgba(9, 9, 13, 0.72)';
+  ctx.lineWidth = 1.6;
+  const courses = 3;
+  for (let c = 1; c <= courses; c += 1) {
+    const cy = topY + (pierH * c) / (courses + 0.4);
+    ctx.beginPath();
+    traceHandInkedLine(ctx, sp.x - rx * 1.1, cy, sp.x + rx * 1.1, cy + ry * 0.18, seed + c * 9, 2.0, 10, true);
+    ctx.stroke();
+  }
   ctx.restore();
 
-  // Drum #12151F ink outline
-  ctx.strokeStyle = '#12151F';
-  ctx.lineWidth = 2.2;
+  // Heavy #09090D hand-inked drum contour
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(sp.x - rx, topY);
-  ctx.lineTo(sp.x - rx, sp.y);
-  ctx.ellipse(sp.x, sp.y, rx, ry, 0, Math.PI, 0, true);
-  ctx.lineTo(sp.x + rx, topY);
+  ctx.moveTo(topRing[leftIdx].x, topRing[leftIdx].y);
+  traceHandInkedLine(ctx, topRing[leftIdx].x, topRing[leftIdx].y, baseRing[leftIdx].x, baseRing[leftIdx].y, seed + 1, 2.2, 12);
+  for (let i = leftIdx - 1; i >= rightIdx; i -= 1) {
+    ctx.lineTo(baseRing[i].x, baseRing[i].y);
+  }
+  traceHandInkedLine(ctx, baseRing[rightIdx].x, baseRing[rightIdx].y, topRing[rightIdx].x, topRing[rightIdx].y, seed + 2, 2.2, 12);
   ctx.stroke();
 
-  // Rounded beveled top stone coping disc
+  // Chipped weathered stone capstone polygon
   ctx.fillStyle = isHospital ? '#4F5B73' : '#6D7A92';
   ctx.beginPath();
-  ctx.ellipse(sp.x, topY, rx * 1.04, ry * 1.04, 0, 0, Math.PI * 2);
+  topRing.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#12151F';
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Inner carved stone ring + highlight rim
-  ctx.strokeStyle = 'rgba(203, 213, 225, 0.26)';
-  ctx.lineWidth = 1.4;
+  // Jagged stone fracture across capstone
+  ctx.strokeStyle = 'rgba(9, 9, 13, 0.72)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.ellipse(sp.x, topY, rx * 0.72, ry * 0.72, 0, Math.PI * 0.9, Math.PI * 1.9);
+  ctx.moveTo(topRing[1].x, topRing[1].y);
+  ctx.lineTo(sp.x - rx * 0.12, topY + ry * 0.08);
+  ctx.lineTo(topRing[5].x, topRing[5].y);
   ctx.stroke();
 
-  // Moss tuft on Feed King corner pier caps (matching gl_sanctuary_clifftop)
-  if (!isHospital && ((Math.round(wx + wy) & 1) === 0)) {
-    ctx.fillStyle = '#566A43';
-    ctx.strokeStyle = '#12151F';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(sp.x - rx * 0.25, topY + ry * 0.1, rx * 0.42, ry * 0.32, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+  // Moss overhang + occasional jagged broken battlement tooth on Feed King bastions
+  if (!isHospital) {
+    if (hash2D(seed, 31, 7) > 0.35) {
+      ctx.fillStyle = '#52683E';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(sp.x - rx * 0.24, topY + ry * 0.18, rx * 0.52, ry * 0.38, 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (hash2D(seed, 47, 9) > 0.52) {
+      // Broken protruding ruin merlon stone jutting above turret crown
+      const mw = rx * 0.58;
+      const mh = unitY * 0.65;
+      ctx.fillStyle = '#6A778E';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(sp.x - mw * 0.5, topY - ry * 0.15);
+      ctx.lineTo(sp.x - mw * 0.6, topY - mh);
+      ctx.lineTo(sp.x + mw * 0.35, topY - mh * 0.82);
+      ctx.lineTo(sp.x + mw * 0.55, topY - ry * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   // Warm iron wall sconce lantern on interior hospital doorway jambs
@@ -2294,8 +3862,8 @@ function drawRoundedCornerPier(
     const sy = topY + pierH * 0.45;
     const flick = 0.85 + 0.15 * Math.sin(simTime * 8.4 + wx + wy);
     ctx.fillStyle = '#1F2433';
-    ctx.strokeStyle = '#12151F';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 1.8;
     ctx.fillRect(sp.x - 4, sy - 6, 8, 11);
     ctx.strokeRect(sp.x - 4, sy - 6, 8, 11);
     ctx.fillStyle = `rgba(253, 224, 140, ${(0.92 * flick).toFixed(2)})`;
@@ -2306,9 +3874,9 @@ function drawRoundedCornerPier(
 }
 
 /**
- * Renders any wall segment (0°, 28°, 45°, 65°, 90°, obtuse) as continuous hand-inked
- * Sanctuary stone masonry extruded from exact ground footprint to beveled stone coping,
- * capped cleanly with rounded/interlocked corner bastion piers.
+ * Renders any wall segment as hand-inked, crumbling Grim Ink-Comic Gothic stone masonry
+ * with irregular broken battlement rooflines, chipped ashlar blocks, comic crosshatch
+ * shadows, hanging cliff moss, base rubble boulders, and gnarled bastion corner piers.
  */
 function drawContinuousMasonryWall(
   ctx: CanvasRenderingContext2D,
@@ -2323,6 +3891,9 @@ function drawContinuousMasonryWall(
   const pB = ob.wallEnd ?? { x: ob.x + ob.halfW, y: ob.y };
   const thickness = ob.wallThickness ?? Math.min(ob.halfW, ob.halfH) * 2;
   const isHospital = ob.wallStyle === 'hospital';
+  const isDollhouse = ob.wallStyle === 'dollhouse';
+  const isSteelFlesh = ob.wallStyle === 'steel_and_flesh';
+  const wallSeed = Math.round(pA.x * 13 + pA.y * 29 + pB.x * 7 + pB.y * 17);
 
   const dx = pB.x - pA.x;
   const dy = pB.y - pA.y;
@@ -2340,41 +3911,102 @@ function drawContinuousMasonryWall(
   const gScr = gWorld.map((pt) => toScreen(pt.x, pt.y));
   const tScr = gScr.map((pt) => ({ x: pt.x, y: pt.y - hPx }));
 
-  const texKey: SurfaceTexKey = isHospital ? 'tex_wall_masonry_stormy' : 'tex_wall_masonry';
+  const texKey: SurfaceTexKey = isSteelFlesh
+    ? 'tex_sf_bulkhead_wall'
+    : isDollhouse
+      ? 'tex_dh_wallpaper_wall'
+      : isHospital
+        ? 'tex_wall_masonry_stormy'
+        : 'tex_wall_masonry';
   const wallPat = getPatternForCtx(ctx, texKey, 'runtime');
   const patOrigin = toScreen(0, 0);
   const texScale = worldPx / (CHUNK_PX_PER_UNIT * 0.92);
 
+  // Build deterministic irregular crumbled skyline heights along wall span
+  const spanSegs = Math.max(3, Math.min(12, Math.round(len / 2.6)));
+  const crestLift: number[] = [];
+  for (let s = 0; s <= spanSegs; s += 1) {
+    if (s === 0 || s === spanSegs) {
+      crestLift.push(0);
+    } else if (isSteelFlesh) {
+      // Heavy riveted industrial cyber-forge bulkhead with notched armored steel plates
+      crestLift.push(s % 2 === 0 ? -hPx * 0.05 : hPx * 0.04);
+    } else if (isHospital) {
+      crestLift.push((hash2D(wallSeed, s, 41) - 0.5) * hPx * 0.08);
+    } else if (isDollhouse) {
+      // Warped antique Victorian wainscoting & peeling cornice trim with cracked gaps
+      const roll = hash2D(wallSeed, s, 41);
+      crestLift.push(roll < 0.2 ? hPx * 0.14 : (roll - 0.5) * hPx * 0.12);
+    } else {
+      // Stepped ruined Gothic battlements & collapsed gaps matching gl_sanctuary_clifftop!
+      const roll = hash2D(wallSeed, s, 41);
+      const lift =
+        roll < 0.28
+          ? hPx * (0.14 + roll * 0.3) // Crumbled dip where top stone fell away
+          : roll > 0.68
+            ? -hPx * (0.16 + (roll - 0.68) * 0.42) // Raised jagged merlon tooth
+            : (roll - 0.5) * hPx * 0.14;
+      crestLift.push(lift);
+    }
+  }
+
   ctx.save();
 
-  // 1. Ground contact shadow along wall centerline
+  // 1. Organic ground contact shadow along wall centerline
   const sa = toScreen(pA.x, pA.y);
   const sb = toScreen(pB.x, pB.y);
-  ctx.strokeStyle = 'rgba(8, 10, 18, 0.52)';
+  ctx.strokeStyle = 'rgba(8, 10, 18, 0.56)';
   ctx.lineCap = 'round';
-  ctx.lineWidth = Math.max(8, thickness * worldPx * 1.12);
+  ctx.lineWidth = Math.max(8, thickness * worldPx * 1.2);
   ctx.beginPath();
-  ctx.moveTo(sa.x + worldPx * 0.14, sa.y + unitY * 0.22);
-  ctx.lineTo(sb.x + worldPx * 0.14, sb.y + unitY * 0.22);
+  traceHandInkedLine(ctx, sa.x + worldPx * 0.14, sa.y + unitY * 0.24, sb.x + worldPx * 0.14, sb.y + unitY * 0.24, wallSeed + 3, 2.8, 18, true);
   ctx.stroke();
 
   // 2. Visible vertical stone masonry side faces (sorted back-to-front by mid ground Y)
   const cxGround = (gScr[0].x + gScr[1].x + gScr[2].x + gScr[3].x) * 0.25;
   const cyGround = (gScr[0].y + gScr[1].y + gScr[2].y + gScr[3].y) * 0.25;
 
-  const faces: Array<{ i0: number; i1: number; midY: number; isSouth: boolean }> = [];
+  const faces: Array<{ i0: number; i1: number; midY: number; isSouth: boolean; isLong: boolean }> = [];
   for (let i = 0; i < 4; i += 1) {
     const j = (i + 1) % 4;
     const mx = (gScr[i].x + gScr[j].x) * 0.5;
     const my = (gScr[i].y + gScr[j].y) * 0.5;
-    // Outward normal relative to wall center
     const outX = mx - cxGround;
     const outY = my - cyGround;
+    const isLong = i === 0 || i === 2;
     if (outY > -0.5 || Math.abs(outX) > 0.5) {
-      faces.push({ i0: i, i1: j, midY: my, isSouth: outY > 0.1 });
+      faces.push({ i0: i, i1: j, midY: my, isSouth: outY > 0.1, isLong });
     }
   }
   faces.sort((a, b) => a.midY - b.midY);
+
+  const traceFaceContour = (
+    b0: { x: number; y: number },
+    b1: { x: number; y: number },
+    u0: { x: number; y: number },
+    u1: { x: number; y: number },
+    isLong: boolean,
+    reverseCrest: boolean,
+    faceSeed: number,
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(b0.x, b0.y);
+    traceHandInkedLine(ctx, b0.x, b0.y, b1.x, b1.y, faceSeed + 1, isHospital ? 1.5 : 3.0, 16);
+    traceHandInkedLine(ctx, b1.x, b1.y, u1.x, u1.y, faceSeed + 2, 1.8, 14);
+    if (isLong) {
+      for (let s = spanSegs - 1; s >= 0; s -= 1) {
+        const f = s / spanSegs;
+        const liftIdx = reverseCrest ? spanSegs - s : s;
+        const px = u0.x + (u1.x - u0.x) * f;
+        const py = u0.y + (u1.y - u0.y) * f + crestLift[liftIdx];
+        ctx.lineTo(px, py);
+      }
+    } else {
+      traceHandInkedLine(ctx, u1.x, u1.y, u0.x, u0.y, faceSeed + 3, 2.0, 12);
+    }
+    traceHandInkedLine(ctx, u0.x, u0.y, b0.x, b0.y, faceSeed + 4, 1.8, 14);
+    ctx.closePath();
+  };
 
   for (const f of faces) {
     const b0 = gScr[f.i0];
@@ -2383,25 +4015,23 @@ function drawContinuousMasonryWall(
     const u0 = tScr[f.i0];
     const faceSpan = Math.hypot(b1.x - b0.x, b1.y - b0.y);
     if (faceSpan < 1) continue;
+    const faceSeed = wallSeed + f.i0 * 19;
+    const reverseCrest = f.i0 === 2;
 
     ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(b0.x, b0.y);
-    ctx.lineTo(b1.x, b1.y);
-    ctx.lineTo(u1.x, u1.y);
-    ctx.lineTo(u0.x, u0.y);
-    ctx.closePath();
+    traceFaceContour(b0, b1, u0, u1, f.isLong, reverseCrest, faceSeed);
     ctx.clip();
+
+    const minFx = Math.min(b0.x, b1.x, u0.x, u1.x) - 6;
+    const maxFx = Math.max(b0.x, b1.x, u0.x, u1.x) + 6;
+    const minFy = Math.min(b0.y, b1.y, u0.y, u1.y) - hPx * 0.35;
+    const maxFy = Math.max(b0.y, b1.y, u0.y, u1.y) + 6;
 
     if (wallPat) {
       ctx.save();
       ctx.translate(patOrigin.x, patOrigin.y);
       ctx.scale(texScale, texScale);
       ctx.fillStyle = wallPat;
-      const minFx = Math.min(b0.x, b1.x, u0.x, u1.x);
-      const maxFx = Math.max(b0.x, b1.x, u0.x, u1.x);
-      const minFy = Math.min(b0.y, b1.y, u0.y, u1.y);
-      const maxFy = Math.max(b0.y, b1.y, u0.y, u1.y);
       ctx.fillRect(
         (minFx - patOrigin.x) / texScale - 8,
         (minFy - patOrigin.y) / texScale - 8,
@@ -2414,16 +4044,61 @@ function drawContinuousMasonryWall(
       ctx.fill();
     }
 
-    // Slight directional depth shading so angled faces read cleanly in 2.5D
-    ctx.fillStyle = f.isSouth ? 'rgba(16, 22, 36, 0.16)' : 'rgba(10, 14, 24, 0.36)';
-    ctx.fill();
+    // Cel-shaded directional depth + comic crosshatch shadow along lower wall plinth
+    ctx.fillStyle = f.isSouth ? 'rgba(14, 19, 32, 0.16)' : 'rgba(9, 11, 20, 0.42)';
+    ctx.fillRect(minFx, minFy, maxFx - minFx, maxFy - minFy);
+    drawComicCrosshatch(
+      ctx,
+      minFx,
+      maxFy - hPx * 0.46,
+      maxFx - minFx,
+      hPx * 0.52,
+      f.isSouth ? 9 : 7,
+      f.isSouth ? 0.24 : 0.38,
+    );
 
-    // Base plinth shadow skirt along bottom mortar line
-    ctx.strokeStyle = 'rgba(12, 16, 28, 0.65)';
-    ctx.lineWidth = Math.max(4, hPx * 0.2);
+    // Hand-inked Gothic ruin details on Feed King long wall faces (chipped cracks, gothic blind arches, moss drapes)
+    if (!isHospital && f.isLong && faceSpan > worldPx * 3.5) {
+      const archCount = Math.max(1, Math.floor(len / 7.5));
+      for (let a = 0; a < archCount; a += 1) {
+        const t = (a + 0.5) / archCount;
+        const ax = b0.x + (b1.x - b0.x) * t;
+        const ayBot = b0.y + (b1.y - b0.y) * t - hPx * 0.14;
+        const aw = Math.min(worldPx * 1.85, (faceSpan / archCount) * 0.46);
+        const ah = hPx * 0.52;
+        if (hash2D(faceSeed, a, 71) > 0.38) {
+          // Pointed recessed Gothic blind-arch niche
+          ctx.fillStyle = 'rgba(12, 14, 24, 0.44)';
+          ctx.strokeStyle = '#09090D';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(ax - aw * 0.5, ayBot);
+          ctx.lineTo(ax - aw * 0.5, ayBot - ah * 0.55);
+          ctx.quadraticCurveTo(ax - aw * 0.38, ayBot - ah * 0.92, ax, ayBot - ah);
+          ctx.quadraticCurveTo(ax + aw * 0.38, ayBot - ah * 0.92, ax + aw * 0.5, ayBot - ah * 0.55);
+          ctx.lineTo(ax + aw * 0.5, ayBot);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // Jagged hand-inked stone masonry fracture crack
+          ctx.strokeStyle = '#09090D';
+          ctx.lineWidth = 1.9;
+          ctx.beginPath();
+          ctx.moveTo(ax - aw * 0.2, ayBot - ah * 1.15);
+          ctx.lineTo(ax + aw * 0.08, ayBot - ah * 0.62);
+          ctx.lineTo(ax - aw * 0.14, ayBot - ah * 0.22);
+          ctx.lineTo(ax + aw * 0.05, ayBot + hPx * 0.08);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Base plinth dark ink skirt along bottom mortar line
+    ctx.strokeStyle = 'rgba(9, 9, 13, 0.72)';
+    ctx.lineWidth = Math.max(4.5, hPx * 0.2);
     ctx.beginPath();
-    ctx.moveTo(b0.x, b0.y);
-    ctx.lineTo(b1.x, b1.y);
+    traceHandInkedLine(ctx, b0.x, b0.y, b1.x, b1.y, faceSeed + 5, 2.2, 16, true);
     ctx.stroke();
 
     // Recessed Gothic arched stormlight windows on Faithful's northern walls
@@ -2438,8 +4113,8 @@ function drawContinuousMasonryWall(
         const wyTop = wyBot - winH;
 
         ctx.fillStyle = '#202739';
-        ctx.strokeStyle = '#12151F';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#09090D';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.moveTo(wx - winW * 0.5, wyBot);
         ctx.lineTo(wx - winW * 0.5, wyTop + winH * 0.42);
@@ -2451,7 +4126,7 @@ function drawContinuousMasonryWall(
         ctx.stroke();
 
         const winGrad = ctx.createLinearGradient(0, wyTop, 0, wyBot);
-        winGrad.addColorStop(0, 'rgba(125, 211, 252, 0.72)');
+        winGrad.addColorStop(0, 'rgba(125, 211, 252, 0.76)');
         winGrad.addColorStop(1, 'rgba(56, 189, 248, 0.28)');
         ctx.fillStyle = winGrad;
         ctx.beginPath();
@@ -2464,8 +4139,8 @@ function drawContinuousMasonryWall(
         ctx.fill();
 
         // Leaded mullion crossbars
-        ctx.strokeStyle = '#12151F';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#09090D';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(wx, wyTop + 4);
         ctx.lineTo(wx, wyBot - 3);
@@ -2477,26 +4152,40 @@ function drawContinuousMasonryWall(
 
     ctx.restore();
 
-    // Crisp #12151F comic ink frame around stone wall face
-    ctx.strokeStyle = '#12151F';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(b0.x, b0.y);
-    ctx.lineTo(b1.x, b1.y);
-    ctx.lineTo(u1.x, u1.y);
-    ctx.lineTo(u0.x, u0.y);
-    ctx.closePath();
+    // Heavy #09090D hand-inked comic outline around organic stone wall face
+    ctx.strokeStyle = '#09090D';
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    traceFaceContour(b0, b1, u0, u1, f.isLong, reverseCrest, faceSeed);
     ctx.stroke();
   }
 
-  // 3. Top Beveled Stone Coping Cap (consistent stone slabs & coping ticks across all angles)
+  // 3. Organic Crumbled Stone Coping Cap (matching jagged battlement heights & mossy seams)
+  const traceCopingPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(tScr[0].x, tScr[0].y + crestLift[0]);
+    for (let s = 1; s <= spanSegs; s += 1) {
+      const f = s / spanSegs;
+      const wobble = (hash2D(wallSeed, s, 83) - 0.5) * (isHospital ? 1.4 : 3.2);
+      ctx.lineTo(
+        tScr[0].x + (tScr[1].x - tScr[0].x) * f + wobble,
+        tScr[0].y + (tScr[1].y - tScr[0].y) * f + crestLift[s],
+      );
+    }
+    ctx.lineTo(tScr[2].x, tScr[2].y + crestLift[spanSegs]);
+    for (let s = spanSegs - 1; s >= 0; s -= 1) {
+      const f = s / spanSegs;
+      const wobble = (hash2D(wallSeed, s, 97) - 0.5) * (isHospital ? 1.4 : 3.2);
+      ctx.lineTo(
+        tScr[3].x + (tScr[2].x - tScr[3].x) * f + wobble,
+        tScr[3].y + (tScr[2].y - tScr[3].y) * f + crestLift[s],
+      );
+    }
+    ctx.closePath();
+  };
+
   ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(tScr[0].x, tScr[0].y);
-  ctx.lineTo(tScr[1].x, tScr[1].y);
-  ctx.lineTo(tScr[2].x, tScr[2].y);
-  ctx.lineTo(tScr[3].x, tScr[3].y);
-  ctx.closePath();
+  traceCopingPath();
   ctx.clip();
 
   if (wallPat) {
@@ -2504,10 +4193,10 @@ function drawContinuousMasonryWall(
     ctx.translate(patOrigin.x, patOrigin.y);
     ctx.scale(texScale, texScale * ISO_PITCH);
     ctx.fillStyle = wallPat;
-    const minTx = Math.min(tScr[0].x, tScr[1].x, tScr[2].x, tScr[3].x);
-    const maxTx = Math.max(tScr[0].x, tScr[1].x, tScr[2].x, tScr[3].x);
-    const minTy = Math.min(tScr[0].y, tScr[1].y, tScr[2].y, tScr[3].y);
-    const maxTy = Math.max(tScr[0].y, tScr[1].y, tScr[2].y, tScr[3].y);
+    const minTx = Math.min(tScr[0].x, tScr[1].x, tScr[2].x, tScr[3].x) - 8;
+    const maxTx = Math.max(tScr[0].x, tScr[1].x, tScr[2].x, tScr[3].x) + 8;
+    const minTy = Math.min(tScr[0].y, tScr[1].y, tScr[2].y, tScr[3].y) - hPx * 0.35;
+    const maxTy = Math.max(tScr[0].y, tScr[1].y, tScr[2].y, tScr[3].y) + hPx * 0.35;
     ctx.fillRect(
       (minTx - patOrigin.x) / texScale - 8,
       (minTy - patOrigin.y) / (texScale * ISO_PITCH) - 8,
@@ -2515,58 +4204,92 @@ function drawContinuousMasonryWall(
       (maxTy - minTy) / (texScale * ISO_PITCH) + 16,
     );
     ctx.restore();
-    ctx.fillStyle = isHospital ? 'rgba(92, 108, 138, 0.25)' : 'rgba(130, 148, 178, 0.22)';
+    ctx.fillStyle = isHospital ? 'rgba(92, 108, 138, 0.25)' : 'rgba(130, 148, 178, 0.24)';
     ctx.fill();
   } else {
     ctx.fillStyle = isHospital ? '#4C5870' : '#6A778F';
     ctx.fill();
   }
 
-  // Coping stone joints along wall length
-  const numSlabs = Math.max(2, Math.round(len / 2.2));
-  ctx.strokeStyle = '#12151F';
-  ctx.lineWidth = 1.6;
-  for (let s = 1; s < numSlabs; s += 1) {
-    const f = s / numSlabs;
+  // Hand-inked crooked stone coping joints + overhanging olive moss clumps on Feed King
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 1.9;
+  for (let s = 1; s < spanSegs; s += 1) {
+    const f = s / spanSegs;
+    const lift = crestLift[s];
     const sx0 = tScr[0].x + (tScr[1].x - tScr[0].x) * f;
-    const sy0 = tScr[0].y + (tScr[1].y - tScr[0].y) * f;
+    const sy0 = tScr[0].y + (tScr[1].y - tScr[0].y) * f + lift;
     const sx1 = tScr[3].x + (tScr[2].x - tScr[3].x) * f;
-    const sy1 = tScr[3].y + (tScr[2].y - tScr[3].y) * f;
+    const sy1 = tScr[3].y + (tScr[2].y - tScr[3].y) * f + lift;
     ctx.beginPath();
-    ctx.moveTo(sx0, sy0);
-    ctx.lineTo(sx1, sy1);
+    traceHandInkedLine(ctx, sx0, sy0, sx1, sy1, wallSeed + s * 11, 2.0, 10, true);
     ctx.stroke();
 
-    // Olive cliff moss tucked along occasional Feed King wall seams
-    if (!isHospital && ((s + Math.round(ob.x)) % 3 === 0)) {
-      ctx.fillStyle = '#566A43';
+    if (!isHospital && hash2D(wallSeed, s, 107) > 0.44) {
+      ctx.fillStyle = '#536A40';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.ellipse((sx0 + sx1) * 0.5, (sy0 + sy1) * 0.5, worldPx * 0.34, unitY * 0.22, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(
+        (sx0 + sx1) * 0.5,
+        (sy0 + sy1) * 0.5 + 2,
+        worldPx * (0.34 + hash2D(wallSeed, s, 113) * 0.22),
+        unitY * 0.26,
+        (hash2D(wallSeed, s, 127) - 0.5) * 0.8,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
       ctx.stroke();
     }
   }
   ctx.restore();
 
-  // Outer coping #12151F comic ink border + light upper rim highlight
-  ctx.strokeStyle = '#12151F';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(tScr[0].x, tScr[0].y);
-  ctx.lineTo(tScr[1].x, tScr[1].y);
-  ctx.lineTo(tScr[2].x, tScr[2].y);
-  ctx.lineTo(tScr[3].x, tScr[3].y);
-  ctx.closePath();
+  // Heavy #09090D comic ink border around crumbled coping crown + subtle moonlit edge catchlight
+  ctx.strokeStyle = '#09090D';
+  ctx.lineWidth = 2.7;
+  ctx.lineJoin = 'round';
+  traceCopingPath();
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(203, 213, 225, 0.22)';
+  ctx.strokeStyle = 'rgba(218, 228, 244, 0.26)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(tScr[3].x, tScr[3].y + 1.5);
-  ctx.lineTo(tScr[2].x, tScr[2].y + 1.5);
+  ctx.moveTo(tScr[3].x, tScr[3].y + crestLift[0] + 1.8);
+  for (let s = 1; s <= spanSegs; s += 1) {
+    const f = s / spanSegs;
+    ctx.lineTo(
+      tScr[3].x + (tScr[2].x - tScr[3].x) * f,
+      tScr[3].y + (tScr[2].y - tScr[3].y) * f + crestLift[s] + 1.8,
+    );
+  }
   ctx.stroke();
 
-  // 4. Rounded & Interlocked Stone Corner Piers at both wall ends
+  // 4. Scattered hand-inked fallen stone rubble clusters along Feed King wall bases (breaks straight floor seam!)
+  if (!isHospital && len >= 6) {
+    const rubbleCount = Math.min(3, Math.floor(len / 5.5));
+    for (let r = 0; r < rubbleCount; r += 1) {
+      const f = (r + 0.35 + hash2D(wallSeed, r, 151) * 0.3) / rubbleCount;
+      const rx = sa.x + (sb.x - sa.x) * f + (hash2D(wallSeed, r, 157) - 0.5) * worldPx * 0.8;
+      const ry = sa.y + (sb.y - sa.y) * f + unitY * (0.55 + hash2D(wallSeed, r, 163) * 0.35);
+      const rw = worldPx * (0.28 + hash2D(wallSeed, r, 167) * 0.24);
+      const rh = unitY * (0.2 + hash2D(wallSeed, r, 173) * 0.16);
+      ctx.fillStyle = '#58647A';
+      ctx.strokeStyle = '#09090D';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(rx - rw, ry + rh * 0.3);
+      ctx.lineTo(rx - rw * 0.5, ry - rh);
+      ctx.lineTo(rx + rw * 0.65, ry - rh * 0.7);
+      ctx.lineTo(rx + rw, ry + rh * 0.45);
+      ctx.lineTo(rx - rw * 0.2, ry + rh * 0.75);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // 5. Gnarled Hand-Inked Stone Ruin Buttress Piers at both wall ends
   const pierR = thickness * 0.62;
   const hasSconces = ob.wallFeature === 'sconces';
   drawRoundedCornerPier(ctx, pA.x, pA.y, pierR, hPx, isHospital, hasSconces, toScreen, worldPx, unitY, simTime);
@@ -2588,9 +4311,17 @@ function drawStandaloneNursesDesk(
   if (poly.length < 4) return;
   const basePts = poly.map((p) => toScreen(p.x, p.y));
   const center = toScreen(ob.x, ob.y);
-  const deskSprite = getProp('fateful_desk');
+  const spriteKey: PropKey =
+    ob.spriteKey === 'sf_psychonaut_console'
+      ? 'sf_psychonaut_console'
+      : ob.spriteKey === 'dh_music_box_crib'
+        ? 'dh_music_box_crib'
+        : ob.spriteKey === 'dh_cuckoo_clock'
+          ? 'dh_cuckoo_clock'
+          : 'fateful_desk';
+  const deskSprite = getProp(spriteKey);
 
-  ctx.fillStyle = 'rgba(10, 12, 20, 0.54)';
+  ctx.fillStyle = 'rgba(10, 12, 20, 0.56)';
   ctx.beginPath();
   basePts.forEach((p, idx) => {
     const sx = p.x + hPx * 0.34;
@@ -2602,29 +4333,94 @@ function drawStandaloneNursesDesk(
   ctx.fill();
 
   if (deskSprite) {
-    const drawW = ob.halfW * 2.1 * worldPx;
+    const scaleW =
+      spriteKey === 'sf_psychonaut_console'
+        ? 2.35
+        : spriteKey === 'dh_cuckoo_clock'
+          ? 2.25
+          : spriteKey === 'dh_music_box_crib'
+            ? 2.18
+            : 2.1;
+    const drawW = ob.halfW * scaleW * worldPx;
     const drawH = drawW * (deskSprite.height / Math.max(1, deskSprite.width));
-    ctx.drawImage(deskSprite, center.x - drawW * 0.5, center.y - drawH * 0.54, drawW, drawH);
+    const hoverBob =
+      spriteKey === 'sf_psychonaut_console' ? Math.sin(simTime * 3.1) * unitY * 0.22 : 0;
+    const anchorFrac =
+      spriteKey === 'sf_psychonaut_console'
+        ? 0.72
+        : spriteKey === 'dh_cuckoo_clock'
+          ? 0.72
+          : 0.56;
+    ctx.drawImage(
+      deskSprite,
+      center.x - drawW * 0.5,
+      center.y - drawH * anchorFrac + hoverBob,
+      drawW,
+      drawH,
+    );
 
-    // Subtle warm brass oil lamp pools matching Sanctuary lantern lighting
     const pulse = 0.85 + 0.15 * Math.sin(simTime * 5.2);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (const [dx, dy] of [
-      [-3.1, -1.8],
-      [3.1, -1.8],
-    ]) {
-      const mp = toScreen(ob.x + dx, ob.y + dy);
+    if (spriteKey === 'sf_psychonaut_console') {
       drawCachedGlow(
         ctx,
-        'lantern_amber',
-        GLOW_LANTERN_AMBER,
-        mp.x,
-        mp.y - hPx * 0.55,
-        worldPx * 2.2,
-        unitY * 1.8,
-        0.2 * pulse,
+        'sf_console_emerald',
+        [
+          [0, 'rgba(74, 222, 128, 0.88)'],
+          [0.48, 'rgba(34, 197, 94, 0.32)'],
+          [1, 'rgba(0, 0, 0, 0)'],
+        ],
+        center.x,
+        center.y - drawH * 0.26 + hoverBob,
+        worldPx * 4.2 * pulse,
+        unitY * 3.2 * pulse,
+        0.3 * pulse,
       );
+    } else if (spriteKey === 'dh_music_box_crib') {
+      drawCachedGlow(
+        ctx,
+        'arcane_purple',
+        GLOW_ARCANE_PURPLE,
+        center.x,
+        center.y - hPx * 0.22,
+        worldPx * 4.4 * pulse,
+        unitY * 3.1 * pulse,
+        0.24 * pulse,
+      );
+    } else if (spriteKey === 'dh_cuckoo_clock') {
+      drawCachedGlow(
+        ctx,
+        'dh_clock_red',
+        [
+          [0, 'rgba(239, 68, 68, 0.85)'],
+          [0.5, 'rgba(168, 85, 247, 0.22)'],
+          [1, 'rgba(0, 0, 0, 0)'],
+        ],
+        center.x,
+        center.y - drawH * 0.48,
+        worldPx * 2.2 * pulse,
+        unitY * 1.9 * pulse,
+        0.28 * pulse,
+      );
+    } else {
+      // Subtle warm brass oil lamp pools matching Sanctuary lantern lighting
+      for (const [dx, dy] of [
+        [-3.1, -1.8],
+        [3.1, -1.8],
+      ]) {
+        const mp = toScreen(ob.x + dx, ob.y + dy);
+        drawCachedGlow(
+          ctx,
+          'lantern_amber',
+          GLOW_LANTERN_AMBER,
+          mp.x,
+          mp.y - hPx * 0.55,
+          worldPx * 2.2,
+          unitY * 1.8,
+          0.2 * pulse,
+        );
+      }
     }
     ctx.restore();
   }
@@ -2640,23 +4436,42 @@ function drawStandaloneStretcher(
   const sp = toScreen(ob.x, ob.y);
   const wPx = ob.halfW * 2 * worldPx;
   const hPx = ob.halfH * 2 * unitY;
-  const stretcherSprite = getProp('fateful_stretcher');
+  const isToyBlocks = ob.spriteKey === 'dh_toy_blocks';
+  const isArmorBarricade = ob.spriteKey === 'sf_armor_barricade';
+  const stretcherSprite = getProp(
+    isArmorBarricade
+      ? 'sf_armor_barricade'
+      : isToyBlocks
+        ? 'dh_toy_blocks'
+        : 'fateful_stretcher',
+  );
 
   ctx.save();
   ctx.translate(sp.x, sp.y);
 
   ctx.save();
-  ctx.rotate(ob.angleRad ?? -0.45);
-  ctx.fillStyle = 'rgba(10, 12, 20, 0.52)';
+  if (!isToyBlocks && !isArmorBarricade) ctx.rotate(ob.angleRad ?? -0.45);
+  ctx.fillStyle = 'rgba(10, 12, 20, 0.54)';
   ctx.beginPath();
-  ctx.ellipse(worldPx * 0.18, unitY * 0.24, wPx * 0.52, hPx * 0.58, 0, 0, Math.PI * 2);
+  ctx.ellipse(worldPx * 0.18, unitY * 0.24, wPx * 0.52, hPx * 0.52, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   if (stretcherSprite && stretcherSprite.width > 0) {
-    const drawW = Math.max(wPx * 1.08, worldPx * 4.7);
+    if (ob.flipX) ctx.scale(-1, 1);
+    const drawW = isArmorBarricade
+      ? Math.max(wPx * 1.15, worldPx * 5.2)
+      : isToyBlocks
+        ? Math.max(wPx * 1.18, worldPx * 4.8)
+        : Math.max(wPx * 1.08, worldPx * 4.7);
     const drawH = drawW * (stretcherSprite.height / Math.max(1, stretcherSprite.width));
-    ctx.drawImage(stretcherSprite, -drawW * 0.5, -drawH * 0.64, drawW, drawH);
+    ctx.drawImage(
+      stretcherSprite,
+      -drawW * 0.5,
+      -drawH * (isArmorBarricade ? 0.72 : isToyBlocks ? 0.68 : 0.64),
+      drawW,
+      drawH,
+    );
   }
 
   ctx.restore();
@@ -2674,7 +4489,18 @@ function drawStandaloneStoneWell(
   const r = ob.radius ?? 2.75;
   const rx = r * worldPx;
   const ry = r * unitY;
-  const wellSprite = getProp('fk_stone_well');
+  const isPumpkinCage = ob.spriteKey === 'dh_pumpkin_cage';
+  const isContainmentCage = ob.spriteKey === 'sf_containment_cage';
+  const isCablePylon = ob.spriteKey === 'sf_cable_pylon';
+  const wellSprite = getProp(
+    isContainmentCage
+      ? 'sf_containment_cage'
+      : isCablePylon
+        ? 'sf_cable_pylon'
+        : isPumpkinCage
+          ? 'dh_pumpkin_cage'
+          : 'fk_stone_well',
+  );
 
   ctx.fillStyle = 'rgba(10, 12, 20, 0.54)';
   ctx.beginPath();
@@ -2682,9 +4508,19 @@ function drawStandaloneStoneWell(
   ctx.fill();
 
   if (wellSprite) {
-    const drawW = rx * 2.18;
+    const drawW = rx * (isContainmentCage ? 2.25 : isCablePylon ? 2.55 : isPumpkinCage ? 2.45 : 2.18);
     const drawH = drawW * (wellSprite.height / Math.max(1, wellSprite.width));
-    ctx.drawImage(wellSprite, sp.x - drawW * 0.5, sp.y - drawH * 0.72, drawW, drawH);
+    ctx.save();
+    ctx.translate(sp.x, sp.y);
+    if (ob.flipX) ctx.scale(-1, 1);
+    ctx.drawImage(
+      wellSprite,
+      -drawW * 0.5,
+      -drawH * (isContainmentCage ? 0.76 : isCablePylon ? 0.74 : isPumpkinCage ? 0.78 : 0.72),
+      drawW,
+      drawH,
+    );
+    ctx.restore();
   }
 }
 
@@ -2697,8 +4533,18 @@ function drawStandalonePillar(
   hPx: number,
 ): void {
   const sp = toScreen(ob.x, ob.y);
+  const isServerMonolith = ob.spriteKey === 'sf_server_monolith';
+  const isMarionette = ob.spriteKey === 'dh_marionette_pillar';
   const isBridgePost = ob.id.includes('bridge_pillar');
-  const sprite = getProp(isBridgePost ? 'fk_gargoyle_post' : 'fk_ruin_pillar');
+  const sprite = getProp(
+    isServerMonolith
+      ? 'sf_server_monolith'
+      : isMarionette
+        ? 'dh_marionette_pillar'
+        : isBridgePost
+          ? 'fk_gargoyle_post'
+          : 'fk_ruin_pillar',
+  );
   const pw = (ob.radius ?? ob.halfW) * 1.85 * worldPx;
   const pd = (ob.radius ?? ob.halfH) * 1.35 * unitY;
 
@@ -2708,9 +4554,13 @@ function drawStandalonePillar(
   ctx.fill();
 
   if (sprite) {
-    const drawW = pw * (isBridgePost ? 1.48 : 1.34);
+    const drawW = pw * (isServerMonolith ? 1.88 : isMarionette ? 1.85 : isBridgePost ? 1.48 : 1.34);
     const drawH = drawW * (sprite.height / Math.max(1, sprite.width));
-    ctx.drawImage(sprite, sp.x - drawW * 0.5, sp.y - drawH * 0.84, drawW, drawH);
+    ctx.save();
+    ctx.translate(sp.x, sp.y);
+    if (ob.flipX) ctx.scale(-1, 1);
+    ctx.drawImage(sprite, -drawW * 0.5, -drawH * 0.84, drawW, drawH);
+    ctx.restore();
   }
 }
 
@@ -2738,35 +4588,45 @@ export function drawArchitecturalExtractionPortal(
   const centerY = (topY + botY) * 0.5;
 
   const isStoneArch = arch.kind === 'stone_arch';
-  const archSprite = getProp(isStoneArch ? 'fk_stone_arch' : 'fateful_exit_doors');
-  const primaryHex = '#C084FC';
-  const secondaryHex = '#38BDF8';
+  const isToyboxArch = arch.kind === 'toybox_arch';
+  const isBroadcastSpire = arch.kind === 'broadcast_spire';
+  const archSprite = getProp(
+    isBroadcastSpire
+      ? 'sf_broadcast_spire_arch'
+      : isToyboxArch
+        ? 'dh_toybox_arch'
+        : isStoneArch
+          ? 'fk_stone_arch'
+          : 'fateful_exit_doors',
+  );
+  const primaryHex = isBroadcastSpire ? '#22C55E' : isToyboxArch ? '#A855F7' : '#C084FC';
+  const secondaryHex = isBroadcastSpire ? '#EF4444' : isToyboxArch ? '#84CC16' : '#38BDF8';
 
   if (archSprite) {
-    const frameW = openW * (isStoneArch ? 1.24 : 1.22);
+    const frameW = openW * (isBroadcastSpire ? 1.28 : isToyboxArch ? 1.26 : isStoneArch ? 1.24 : 1.22);
     const frameH = frameW * (archSprite.height / Math.max(1, archSprite.width));
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 12, 20, 0.52)';
+    ctx.fillStyle = 'rgba(10, 12, 20, 0.54)';
     ctx.beginPath();
     ctx.ellipse(centerX + worldPx * 0.16, botY + unitY * 0.18, frameW * 0.44, unitY * 0.72, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.drawImage(archSprite, centerX - frameW * 0.5, botY - frameH * 0.9, frameW, frameH);
+    ctx.drawImage(archSprite, centerX - frameW * 0.5, botY - frameH * 0.88, frameW, frameH);
     ctx.restore();
   }
 
   const traceAperturePath = () => {
-    const apW = openW * 0.66;
+    const apW = openW * 0.62;
     const apL = centerX - apW * 0.5;
     const apR = centerX + apW * 0.5;
-    const apT = botY - openH * 0.8;
+    const apT = botY - openH * 0.82;
     ctx.beginPath();
-    if (isStoneArch) {
+    if (isStoneArch || isToyboxArch || isBroadcastSpire) {
       const springY = apT + openH * 0.34;
-      ctx.moveTo(apL, botY);
+      ctx.moveTo(apL, botY - (isToyboxArch ? openH * 0.16 : 0));
       ctx.lineTo(apL, springY);
       ctx.quadraticCurveTo(apL + apW * 0.06, apT + openH * 0.08, centerX, apT);
       ctx.quadraticCurveTo(apR - apW * 0.06, apT + openH * 0.08, apR, springY);
-      ctx.lineTo(apR, botY);
+      ctx.lineTo(apR, botY - (isToyboxArch ? openH * 0.16 : 0));
       ctx.closePath();
     } else {
       ctx.rect(apL, apT, apW, openH * 0.8);
@@ -2896,4 +4756,147 @@ export function isPointInsideAnyBarrier(
     }
   }
   return false;
+}
+
+/**
+ * Data-driven Hades Readability Wash + Beat-Synced VHS Horizon Glow + GlitchBorn Weather
+ * (100% powered by `BiomeRenderPack` — zero hardcoded per-track switches).
+ */
+export function drawBiomeReadabilityAndWeather(
+  ctx: CanvasRenderingContext2D,
+  trackId: string,
+  width: number,
+  height: number,
+  simTime: number,
+  beatWave: number,
+  beatPulseStrength: number,
+): void {
+  const pack = getBiomeRenderPack(trackId);
+  ctx.save();
+
+  // 1. Hades Readability Wash: calm floor contrast so heavy-ink characters & neon attacks pop
+  ctx.fillStyle = pack.floorReadabilityWash;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Beat-Synced VHS Horizon Glow driven by pack.accentGlowColor + pack.beatPulseAlpha
+  const pulseIntensity = Math.max(0.18, beatPulseStrength);
+  const pulseAlpha = Math.min(0.14, pack.beatPulseAlpha * (0.45 + 0.55 * beatWave) * pulseIntensity);
+  if (pulseAlpha > 0.004) {
+    const mistDrift = Math.sin(simTime * 0.42) * 30;
+    const pulseR = Math.max(width, height) * 0.58;
+    const pulseGrad = ctx.createRadialGradient(
+      width * 0.5 + mistDrift,
+      height * 0.55,
+      pulseR * 0.1,
+      width * 0.5 + mistDrift,
+      height * 0.55,
+      pulseR,
+    );
+    ctx.globalAlpha = pulseAlpha;
+    pulseGrad.addColorStop(0, pack.accentGlowColor);
+    pulseGrad.addColorStop(0.65, pack.glitchAccentColor);
+    pulseGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = pulseGrad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalAlpha = 1;
+  }
+
+  // 3. Data-Driven GlitchBorn Weather Preset
+  const count = pack.weatherCount;
+  if (pack.weatherKind === 'storm_rain') {
+    const flicker = Math.sin(simTime * 19.3) * Math.sin(simTime * 7.1) > 0.87 ? 0.036 : 0;
+    if (flicker > 0) {
+      ctx.fillStyle = `rgba(186, 230, 253, ${flicker})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.strokeStyle = pack.weatherPrimary;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (let i = 0; i < count; i += 1) {
+      const seed = i * 137.5;
+      const rx = ((seed * 19.3 + simTime * 115) % (width + 120)) - 60;
+      const ry = ((seed * 27.1 + simTime * 470) % (height + 90)) - 45;
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 7, ry + 22);
+    }
+    ctx.stroke();
+  } else if (pack.weatherKind === 'ash_embers') {
+    for (let i = 0; i < count; i += 1) {
+      const seed = i * 97.3;
+      const px = ((seed * 31.7 + Math.sin(simTime * 0.9 + i) * 26 + simTime * 14) % (width + 40)) - 20;
+      const py = height - (((seed * 41.1 + simTime * (26 + (i % 4) * 9)) % (height + 40)) - 20);
+      const rad = 1.4 + (i % 3) * 0.7;
+      ctx.globalAlpha = 0.28 + 0.34 * Math.sin(simTime * 3.2 + i);
+      ctx.fillStyle = i % 3 === 0 ? pack.weatherSecondary : pack.weatherPrimary;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (pack.weatherKind === 'nursery_mist') {
+    for (let i = 0; i < count; i += 1) {
+      const seed = i * 113.1;
+      const mx = ((seed * 29.1 + simTime * (12 + (i % 3) * 6)) % (width + 160)) - 80;
+      const my = ((seed * 19.7 + Math.sin(simTime * 0.65 + i) * 18) % height + height) % height;
+      const rx = 44 + (i % 4) * 18;
+      const ry = rx * 0.42;
+      ctx.globalAlpha = 0.36 + 0.2 * Math.sin(simTime * 1.4 + i);
+      ctx.fillStyle = i % 2 === 0 ? pack.weatherPrimary : pack.weatherSecondary;
+      ctx.beginPath();
+      ctx.ellipse(mx, my, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (pack.weatherKind === 'emerald_lightning') {
+    // Rising forge embers & crackling neon-emerald static sparks
+    for (let i = 0; i < count; i += 1) {
+      const seed = i * 83.7;
+      const sx = ((seed * 37.3 + Math.sin(simTime * 1.8 + i) * 18) % (width + 40)) - 20;
+      const sy = height - (((seed * 29.9 + simTime * (34 + (i % 4) * 12)) % (height + 40)) - 20);
+      const isCrimson = i % 3 === 0;
+      ctx.globalAlpha = 0.34 + 0.36 * Math.abs(Math.sin(simTime * 5.2 + i));
+      ctx.fillStyle = isCrimson ? pack.weatherSecondary : pack.weatherPrimary;
+      if (i % 5 === 0) {
+        ctx.fillRect(sx, sy, 8, 1.5);
+      } else {
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.5 + (i % 2) * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (beatWave > 0.94 && Math.sin(simTime * 23.1) > 0.78) {
+      ctx.globalAlpha = 0.045;
+      ctx.fillStyle = pack.weatherPrimary;
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Data-driven Darkest Dungeon Heavy-Ink Outer Vignette
+ * Keeps the central combat arena 100% legible while grounding edges in deep #09090D shadow.
+ */
+export function drawBiomeInkVignette(
+  ctx: CanvasRenderingContext2D,
+  trackId: string,
+  width: number,
+  height: number,
+): void {
+  const pack = getBiomeRenderPack(trackId);
+  ctx.save();
+  const vig = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.5,
+    Math.min(width, height) * 0.35,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.78,
+  );
+  vig.addColorStop(0, 'rgba(9, 9, 13, 0)');
+  vig.addColorStop(0.7, `rgba(9, 9, 13, ${(pack.inkVignetteStrength * 0.36).toFixed(3)})`);
+  ctx.globalAlpha = pack.inkVignetteStrength;
+  vig.addColorStop(1, pack.inkVignetteColor);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
 }

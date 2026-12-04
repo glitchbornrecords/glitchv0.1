@@ -56,11 +56,25 @@ export type ArenaPieceSpriteKey =
   | 'fateful_wall_masonry'
   | 'fateful_desk'
   | 'fateful_mri_pit'
-  | 'fateful_stretcher';
+  | 'fateful_stretcher'
+  | 'dh_wall_wainscot'
+  | 'dh_music_box_crib'
+  | 'dh_cuckoo_clock'
+  | 'dh_toy_blocks'
+  | 'dh_pumpkin_cage'
+  | 'dh_marionette_pillar'
+  | 'dh_gear_crater'
+  | 'sf_wall_bulkhead'
+  | 'sf_containment_cage'
+  | 'sf_psychonaut_console'
+  | 'sf_dragon_core_pit'
+  | 'sf_cable_pylon'
+  | 'sf_server_monolith'
+  | 'sf_armor_barricade';
 
 export interface LevelObstacleSpec {
   id: string;
-  kind: 'wall' | 'well' | 'desk' | 'mri_pit' | 'stretcher';
+  kind: 'wall' | 'well' | 'desk' | 'mri_pit' | 'stretcher' | 'gear_crater' | 'dragon_core_pit';
   role: StandaloneObjectRole;
   shape: ObstacleShape;
   x: number;
@@ -93,7 +107,7 @@ export interface LevelObstacleSpec {
   wallStart?: LevelPoint;
   wallEnd?: LevelPoint;
   wallThickness?: number;
-  wallStyle?: 'clifftop' | 'hospital';
+  wallStyle?: 'clifftop' | 'hospital' | 'dollhouse' | 'steel_and_flesh';
   wallFeature?: 'none' | 'storm_windows' | 'sconces';
   /** Physics-only collider omitted from visual draw list (e.g. bridge railings built into bridge deck) */
   visualHidden?: boolean;
@@ -137,8 +151,37 @@ export interface ArenaChunkCell {
   bridgeIndices: number[];
 }
 
+export interface MistVentZoneSpec {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export interface CircuitConduitSpec {
+  id: string;
+  label: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  halfWidth: number;
+  /** Beat phase offset (0 or 1) so alternating strips surge rhythmically to the 136 BPM beat */
+  phaseOffset: number;
+}
+
+export interface GravityWellZoneSpec {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+  pullStrength: number;
+}
+
 export interface ExtractionArchSpec {
-  kind: 'stone_arch' | 'er_doors';
+  kind: 'stone_arch' | 'er_doors' | 'toybox_arch' | 'broadcast_spire';
   anchorX: number;
   anchorY: number;
   apertureW: number;
@@ -151,7 +194,11 @@ export interface ExtractionArchSpec {
 export interface HandcraftedLevelLayout {
   trackId: string;
   arenaName: string;
-  renderMode: 'painted_clifftop' | 'painted_hospital';
+  renderMode:
+    | 'painted_clifftop'
+    | 'painted_hospital'
+    | 'painted_dollhouse'
+    | 'painted_steel_and_flesh';
   biomeTheme: Exclude<BiomeVisualTheme, 'raw'>;
   maxRadius: number;
   spawnPoint: LevelPoint;
@@ -159,12 +206,18 @@ export interface HandcraftedLevelLayout {
   landscapeWorldH: number;
   boundaryPolygon: LevelPoint[];
   rooms: LevelRoomNode[];
-  /** Standalone Y-sorted walls, dead zones (desk, MRI pit, well), and props (stretcher, pillars) */
+  /** Standalone Y-sorted walls, dead zones (desk, MRI pit, well, crib, clock, cages, reactor), and props */
   obstacles: LevelObstacleSpec[];
   /** Standalone river / water hazard objects with definitive shoreline borders */
   riverZones: RiverZoneSpec[];
   /** Standalone walkable stone bridges spanning over rivers with side parapet borders */
   bridgeSpans: BridgeSpanSpec[];
+  /** Optional walkable floor hazard vents (e.g. Cursery Rhymez Toxic Nursery Mist vents) */
+  mistVents?: MistVentZoneSpec[];
+  /** Optional beat-synced Live Circuit Conduits (Steel & Flesh voltage strips) */
+  circuitConduits?: CircuitConduitSpec[];
+  /** Optional Psychonaut Gravity Wells (Steel & Flesh warping cosmic rings) */
+  gravityWells?: GravityWellZoneSpec[];
   /** Pre-indexed 6 x 6 (36-chunk) spatial grid */
   chunks: ArenaChunkCell[];
   extractionArch: ExtractionArchSpec;
@@ -189,7 +242,7 @@ function makeWallSegment(
     spriteKey?: ArenaPieceSpriteKey;
     flipX?: boolean;
     repeatCount?: number;
-    wallStyle?: 'clifftop' | 'hospital';
+    wallStyle?: 'clifftop' | 'hospital' | 'dollhouse' | 'steel_and_flesh';
     wallFeature?: 'none' | 'storm_windows' | 'sconces';
   },
 ): LevelObstacleSpec {
@@ -551,6 +604,23 @@ const FEED_KING_OBSTACLES: LevelObstacleSpec[] = [
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
   }),
+  // Physics-only northern archway threshold cap so hero/enemies never clip through the top gap
+  {
+    id: 'fk_wall_n_arch_threshold',
+    kind: 'wall',
+    role: 'wall',
+    shape: 'rect',
+    x: 0.0,
+    y: -24.2,
+    halfW: 5.0,
+    halfH: 1.05,
+    heightUnits: 2.8,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: true,
+    label: 'Archway Threshold',
+    visualHidden: true,
+  },
   makeWallSegment('fk_wall_n_right', 4.6, -24.2, 11.5, -24.2, 1.8, 2.8, 'Sanctum Parapet', {
     spriteKey: 'fk_wall_masonry',
     wallStyle: 'clifftop',
@@ -828,6 +898,771 @@ const FATEFUL_OBSTACLES: LevelObstacleSpec[] = [
     blocksAllProjectiles: false,
     label: 'Triage Stretcher',
     spriteKey: 'fateful_stretcher',
+  },
+];
+
+// =========================================================================
+// TRACK 03: CURSERY RHYMEZ — POSSESSED DOLLHOUSE & ATTIC NURSERY (108 x 72)
+// =========================================================================
+const DOLLHOUSE_BOUNDARY: LevelPoint[] = [
+  { x: -14.0, y: -24.0 },
+  { x: 14.0, y: -24.0 },
+  { x: 14.0, y: -20.5 },
+  { x: 42.5, y: -20.5 },
+  { x: 44.0, y: -14.0 },
+  { x: 44.0, y: 17.5 },
+  { x: 38.0, y: 24.0 },
+  { x: 14.5, y: 24.0 },
+  { x: 11.0, y: 26.5 },
+  { x: -11.0, y: 26.5 },
+  { x: -14.5, y: 24.0 },
+  { x: -38.0, y: 24.0 },
+  { x: -44.0, y: 17.5 },
+  { x: -44.0, y: -14.0 },
+  { x: -42.5, y: -20.5 },
+  { x: -14.0, y: -20.5 },
+];
+
+const DOLLHOUSE_MIST_VENTS: MistVentZoneSpec[] = [
+  { id: 'dh_mist_nw', label: 'Toxic Nursery Mist Vent', x: -29.5, y: -13.5, radius: 3.4 },
+  { id: 'dh_mist_sw', label: 'Toxic Nursery Mist Vent', x: -14.0, y: 14.5, radius: 3.2 },
+  { id: 'dh_mist_se', label: 'Toxic Nursery Mist Vent', x: 32.5, y: 14.5, radius: 3.5 },
+];
+
+const DOLLHOUSE_OBSTACLES: LevelObstacleSpec[] = [
+  // Outer Dollhouse Wainscoting & Peeling Wallpaper Perimeter Walls
+  makeWallSegment('dh_wall_n_alcove_left', -14.4, -24.5, -5.2, -24.5, 2.0, 3.05, 'Toybox Alcove North Left', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  makeWallSegment('dh_wall_n_alcove_right', 5.2, -24.5, 14.4, -24.5, 2.0, 3.05, 'Toybox Alcove North Right', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  // Physics-only threshold behind Toybox Extraction Archway so hero cannot clip north
+  {
+    id: 'dh_wall_n_arch_threshold',
+    kind: 'wall',
+    role: 'wall',
+    shape: 'rect',
+    x: 0.0,
+    y: -24.5,
+    halfW: 5.4,
+    halfH: 1.05,
+    heightUnits: 3.0,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: true,
+    label: 'Toybox Extraction Threshold',
+    visualHidden: true,
+  },
+  makeWallSegment('dh_wall_n_west', -43.0, -21.0, -14.0, -21.0, 2.0, 2.95, 'West Attic North Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'storm_windows',
+  }),
+  makeWallSegment('dh_wall_n_east', 14.0, -21.0, 43.0, -21.0, 2.0, 2.95, 'East Attic North Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'storm_windows',
+  }),
+  makeWallSegment('dh_wall_alcove_left', -14.4, -24.5, -14.4, -17.2, 2.0, 2.95, 'Toybox Alcove Left Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('dh_wall_alcove_right', 14.4, -24.5, 14.4, -17.2, 2.0, 2.95, 'Toybox Alcove Right Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('dh_wall_west_main', -44.6, -14.5, -44.6, 17.8, 2.0, 2.8, 'West Dollhouse Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  makeWallSegment('dh_wall_east_main', 44.6, -14.5, 44.6, 17.8, 2.0, 2.8, 'East Dollhouse Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  makeWallSegment('dh_wall_sw_diag', -44.6, 17.8, -38.0, 24.5, 2.0, 2.6, 'SW Corner Bevel Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  makeWallSegment('dh_wall_se_diag', 44.6, 17.8, 38.0, 24.5, 2.0, 2.6, 'SE Corner Bevel Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  makeWallSegment('dh_wall_s_west', -38.0, 24.5, -14.5, 24.5, 2.0, 2.5, 'South Nursery Wall West', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  makeWallSegment('dh_wall_s_center', -11.5, 27.0, 11.5, 27.0, 2.0, 2.5, 'South Entry Landing Wall', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+  makeWallSegment('dh_wall_s_east', 14.5, 24.5, 38.0, 24.5, 2.0, 2.5, 'South Nursery Wall East', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+  }),
+
+  // West Interior Divider: Humpty's Cracked Brick Nursery Wall (flanks a wide 9.5u center arch + huge N/S passages)
+  makeWallSegment('dh_humpty_wall_north', -19.5, -12.0, -19.5, -4.5, 2.0, 2.85, "Humpty's Cracked Wall North", {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('dh_humpty_wall_south', -19.5, 6.0, -19.5, 13.5, 2.0, 2.85, "Humpty's Cracked Wall South", {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'sconces',
+  }),
+
+  // East Interior Divider: Attic Clockwork Gallery Partition (wide N, Center, and S doorways for fluid kiting)
+  makeWallSegment('dh_east_partition_north', 18.5, -12.5, 18.5, -5.0, 2.0, 2.85, 'Clockwork Partition North', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('dh_east_partition_south', 18.5, 4.5, 18.5, 12.0, 2.0, 2.85, 'Clockwork Partition South', {
+    spriteKey: 'dh_wall_wainscot',
+    wallStyle: 'dollhouse',
+    wallFeature: 'sconces',
+  }),
+
+  // Central Dead-Zone Landmark: Music-Box Crib Island (clean 360-degree kiting loop!)
+  {
+    id: 'dh_music_box_crib',
+    kind: 'desk',
+    role: 'desk',
+    shape: 'polygon',
+    x: 0.0,
+    y: 0.5,
+    halfW: 5.2,
+    halfH: 3.9,
+    polygon: makeOctagonPolygon(0.0, 0.5, 5.2, 3.9, 1.5),
+    heightUnits: 2.0,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Music-Box Crib Island',
+    spriteKey: 'dh_music_box_crib',
+  },
+
+  // East Wing Landmark: Giant Cracked Cuckoo Clock Tower & Attic Staircase Landing
+  {
+    id: 'dh_cuckoo_clock',
+    kind: 'desk',
+    role: 'desk',
+    shape: 'polygon',
+    x: 31.5,
+    y: -3.5,
+    halfW: 4.2,
+    halfH: 3.6,
+    polygon: makeOctagonPolygon(31.5, -3.5, 4.2, 3.6, 1.2),
+    heightUnits: 3.4,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Giant Cuckoo Clock Tower',
+    spriteKey: 'dh_cuckoo_clock',
+  },
+
+  // Unique Tape 03 Pit Hazards: Snapping Wind-Up Gear Craters (impassable dead-zones + rim GEAR SNAP! trap)
+  {
+    id: 'dh_gear_crater_west',
+    kind: 'gear_crater',
+    role: 'pit',
+    shape: 'polygon',
+    x: -32.0,
+    y: 0.5,
+    halfW: 4.4,
+    halfH: 3.3,
+    polygon: makeJaggedEllipsePolygon(-32.0, 0.5, 4.4, 3.3, 12),
+    heightUnits: 0.25,
+    blocksMovement: true,
+    blocksProjectiles: false,
+    blocksAllProjectiles: false,
+    label: 'Snapping Wind-Up Gear Crater',
+    spriteKey: 'dh_gear_crater',
+  },
+  {
+    id: 'dh_gear_crater_east',
+    kind: 'gear_crater',
+    role: 'pit',
+    shape: 'polygon',
+    x: 26.5,
+    y: 12.0,
+    halfW: 3.6,
+    halfH: 2.7,
+    polygon: makeJaggedEllipsePolygon(26.5, 12.0, 3.6, 2.7, 12),
+    heightUnits: 0.25,
+    blocksMovement: true,
+    blocksProjectiles: false,
+    blocksAllProjectiles: false,
+    label: 'Snapping Wind-Up Gear Crater',
+    spriteKey: 'dh_gear_crater',
+  },
+
+  // Dollhouse Tactile Props: Overturned Wooden Toy Blocks & Rusted Pumpkin Wind-Up Cages
+  {
+    id: 'dh_toy_blocks_sw',
+    kind: 'stretcher',
+    role: 'stretcher',
+    shape: 'circle',
+    x: -33.0,
+    y: 13.0,
+    halfW: 2.3,
+    halfH: 2.1,
+    radius: 2.2,
+    heightUnits: 1.65,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Overturned Occult Toy Blocks',
+    spriteKey: 'dh_toy_blocks',
+  },
+  {
+    id: 'dh_toy_blocks_ne',
+    kind: 'stretcher',
+    role: 'stretcher',
+    shape: 'circle',
+    x: 24.5,
+    y: -14.0,
+    halfW: 2.1,
+    halfH: 1.9,
+    radius: 2.0,
+    heightUnits: 1.55,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Overturned Occult Toy Blocks',
+    spriteKey: 'dh_toy_blocks',
+    flipX: true,
+  },
+  {
+    id: 'dh_pumpkin_cage_nw',
+    kind: 'well',
+    role: 'well',
+    shape: 'circle',
+    x: -24.5,
+    y: -15.5,
+    halfW: 1.75,
+    halfH: 1.75,
+    radius: 1.75,
+    heightUnits: 2.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Wind-Up Pumpkin Cage',
+    spriteKey: 'dh_pumpkin_cage',
+  },
+  {
+    id: 'dh_pumpkin_cage_se',
+    kind: 'well',
+    role: 'well',
+    shape: 'circle',
+    x: 37.5,
+    y: 9.0,
+    halfW: 1.75,
+    halfH: 1.75,
+    radius: 1.75,
+    heightUnits: 2.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Wind-Up Pumpkin Cage',
+    spriteKey: 'dh_pumpkin_cage',
+    flipX: true,
+  },
+
+  // Tangled Marionette String Pillars framing the Central Nursery Ring
+  {
+    id: 'dh_marionette_nw',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: -10.5,
+    y: -10.5,
+    halfW: 1.25,
+    halfH: 1.25,
+    radius: 1.2,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Marionette String Pillar',
+    spriteKey: 'dh_marionette_pillar',
+  },
+  {
+    id: 'dh_marionette_ne',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: 10.5,
+    y: -10.5,
+    halfW: 1.25,
+    halfH: 1.25,
+    radius: 1.2,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Marionette String Pillar',
+    spriteKey: 'dh_marionette_pillar',
+    flipX: true,
+  },
+  {
+    id: 'dh_marionette_sw',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: -10.5,
+    y: 12.5,
+    halfW: 1.25,
+    halfH: 1.25,
+    radius: 1.2,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Marionette String Pillar',
+    spriteKey: 'dh_marionette_pillar',
+  },
+  {
+    id: 'dh_marionette_se',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: 10.5,
+    y: 12.5,
+    halfW: 1.25,
+    halfH: 1.25,
+    radius: 1.2,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Marionette String Pillar',
+    spriteKey: 'dh_marionette_pillar',
+    flipX: true,
+  },
+];
+
+// =========================================================================
+// ARCHIVE 04: STEEL AND FLESH — CYBER-FORGE & COSMIC BROADCAST SPIRE (36-CHUNK)
+// =========================================================================
+const STEELFLESH_BOUNDARY: LevelPoint[] = [
+  { x: -14.8, y: -25.0 },
+  { x: 14.8, y: -25.0 },
+  { x: 14.8, y: -19.8 },
+  { x: 38.5, y: -19.8 },
+  { x: 45.2, y: -13.2 },
+  { x: 45.2, y: 15.6 },
+  { x: 37.8, y: 23.8 },
+  { x: 14.2, y: 23.8 },
+  { x: 11.2, y: 26.8 },
+  { x: -11.2, y: 26.8 },
+  { x: -14.2, y: 23.8 },
+  { x: -37.8, y: 23.8 },
+  { x: -45.2, y: 15.6 },
+  { x: -45.2, y: -13.2 },
+  { x: -38.5, y: -19.8 },
+  { x: -14.8, y: -19.8 },
+];
+
+const STEELFLESH_CIRCUIT_CONDUITS: CircuitConduitSpec[] = [
+  {
+    id: 'sf_conduit_west_catwalk',
+    label: 'West Containment Conduit',
+    x1: -26.5,
+    y1: -11.5,
+    x2: -26.5,
+    y2: 11.5,
+    halfWidth: 1.55,
+    phaseOffset: 0,
+  },
+  {
+    id: 'sf_conduit_east_rift',
+    label: 'East Frequency Conduit',
+    x1: 23.5,
+    y1: -11.5,
+    x2: 23.5,
+    y2: 11.5,
+    halfWidth: 1.55,
+    phaseOffset: 1,
+  },
+  {
+    id: 'sf_conduit_south_bus',
+    label: 'South Broadcast Bus',
+    x1: -12.5,
+    y1: 14.5,
+    x2: 12.5,
+    y2: 14.5,
+    halfWidth: 1.45,
+    phaseOffset: 0,
+  },
+  {
+    id: 'sf_conduit_north_bus',
+    label: 'North Spire Bus',
+    x1: -11.5,
+    y1: -12.2,
+    x2: 11.5,
+    y2: -12.2,
+    halfWidth: 1.45,
+    phaseOffset: 1,
+  },
+];
+
+const STEELFLESH_GRAVITY_WELLS: GravityWellZoneSpec[] = [
+  {
+    id: 'sf_grav_east_rift_n',
+    label: 'Psychonaut Gravity Well',
+    x: 34.5,
+    y: -12.5,
+    radius: 4.1,
+    pullStrength: 1.55,
+  },
+  {
+    id: 'sf_grav_east_rift_s',
+    label: 'Psychonaut Gravity Well',
+    x: 33.5,
+    y: 12.2,
+    radius: 4.2,
+    pullStrength: 1.55,
+  },
+  {
+    id: 'sf_grav_west_lab',
+    label: 'Containment Singularity Ring',
+    x: -34.0,
+    y: 12.8,
+    radius: 3.9,
+    pullStrength: 1.45,
+  },
+];
+
+const STEELFLESH_OBSTACLES: LevelObstacleSpec[] = [
+  // Outer Cyber-Forge Bulkhead Perimeter Walls framing the Broadcast Voice Spire Extraction Gate
+  makeWallSegment('sf_wall_n_alcove_left', -14.8, -25.0, -5.6, -25.0, 2.0, 3.15, 'Spire Alcove North Left', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_n_alcove_right', 5.6, -25.0, 14.8, -25.0, 2.0, 3.15, 'Spire Alcove North Right', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  // Physics-only threshold behind Broadcast Voice Spire Extraction Archway so hero cannot clip north
+  {
+    id: 'sf_wall_n_arch_threshold',
+    kind: 'wall',
+    role: 'wall',
+    shape: 'rect',
+    x: 0.0,
+    y: -25.0,
+    halfW: 5.8,
+    halfH: 1.05,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: true,
+    label: 'Broadcast Spire Extraction Threshold',
+    visualHidden: true,
+  },
+  makeWallSegment('sf_wall_n_west', -38.5, -19.8, -14.8, -19.8, 2.0, 3.0, 'West Lab North Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'storm_windows',
+  }),
+  makeWallSegment('sf_wall_n_east', 14.8, -19.8, 38.5, -19.8, 2.0, 3.0, 'East Rift North Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'storm_windows',
+  }),
+  makeWallSegment('sf_wall_nw_diag', -45.2, -13.2, -38.5, -19.8, 2.0, 2.95, 'NW Forge Chamfer Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_ne_diag', 38.5, -19.8, 45.2, -13.2, 2.0, 2.95, 'NE Rift Chamfer Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_alcove_left', -14.8, -25.0, -14.8, -17.6, 2.0, 3.0, 'Spire Alcove Left Wall', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('sf_wall_alcove_right', 14.8, -25.0, 14.8, -17.6, 2.0, 3.0, 'Spire Alcove Right Wall', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('sf_wall_west_main', -45.2, -13.2, -45.2, 15.6, 2.0, 2.85, 'West Containment Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_east_main', 45.2, -13.2, 45.2, 15.6, 2.0, 2.85, 'East Psychonaut Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_sw_diag', -45.2, 15.6, -37.8, 23.8, 2.0, 2.65, 'SW Catwalk Bevel Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_se_diag', 45.2, 15.6, 37.8, 23.8, 2.0, 2.65, 'SE Rift Bevel Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_s_west', -37.8, 23.8, -14.2, 23.8, 2.0, 2.55, 'South Containment Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_s_center', -11.2, 26.8, 11.2, 26.8, 2.0, 2.55, 'South Drop-Deck Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+  makeWallSegment('sf_wall_s_east', 14.2, 23.8, 37.8, 23.8, 2.0, 2.55, 'South Broadcast Bulkhead', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+  }),
+
+  // Interior Cyber-Forge Bulkhead Dividers (wide 10u center catwalks + open north/south bypass lanes)
+  makeWallSegment('sf_west_divider_n', -18.8, -11.8, -18.8, -5.0, 2.0, 2.9, 'Containment Wing Bulkhead N', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('sf_west_divider_s', -18.8, 5.2, -18.8, 12.2, 2.0, 2.9, 'Containment Wing Bulkhead S', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('sf_east_divider_n', 18.8, -11.8, 18.8, -5.0, 2.0, 2.9, 'Psychonaut Wing Bulkhead N', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'sconces',
+  }),
+  makeWallSegment('sf_east_divider_s', 18.8, 5.2, 18.8, 12.2, 2.0, 2.9, 'Psychonaut Wing Bulkhead S', {
+    spriteKey: 'sf_wall_bulkhead',
+    wallStyle: 'steel_and_flesh',
+    wallFeature: 'sconces',
+  }),
+
+  // Central Spire Core Landmark: Molten Dragon-Core Conduit Pit (impassable pit with full 360-degree kiting loop!)
+  {
+    id: 'sf_dragon_core_pit',
+    kind: 'dragon_core_pit',
+    role: 'pit',
+    shape: 'polygon',
+    x: 0.0,
+    y: 0.6,
+    halfW: 4.8,
+    halfH: 3.6,
+    polygon: makeJaggedEllipsePolygon(0.0, 0.6, 4.8, 3.6, 12),
+    heightUnits: 0.3,
+    blocksMovement: true,
+    blocksProjectiles: false,
+    blocksAllProjectiles: false,
+    label: 'Molten Dragon-Core Conduit Pit',
+    spriteKey: 'sf_dragon_core_pit',
+  },
+
+  // West Wing Landmarks: Twin Shattered Primate Containment Cages ("No more cages, no more strings")
+  {
+    id: 'sf_primate_cage_nw',
+    kind: 'well',
+    role: 'well',
+    shape: 'circle',
+    x: -35.2,
+    y: -6.8,
+    halfW: 2.8,
+    halfH: 2.8,
+    radius: 2.75,
+    heightUnits: 2.85,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Shattered Primate Containment Cage',
+    spriteKey: 'sf_containment_cage',
+  },
+  {
+    id: 'sf_primate_cage_sw',
+    kind: 'well',
+    role: 'well',
+    shape: 'circle',
+    x: -35.5,
+    y: 3.6,
+    halfW: 2.6,
+    halfH: 2.6,
+    radius: 2.55,
+    heightUnits: 2.7,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Shattered Primate Containment Cage',
+    spriteKey: 'sf_containment_cage',
+    flipX: true,
+  },
+
+  // East Wing Landmark: Da Brig's Psychonaut Hover-Console & Rift Obelisk
+  {
+    id: 'sf_psychonaut_console',
+    kind: 'desk',
+    role: 'desk',
+    shape: 'polygon',
+    x: 33.0,
+    y: -0.5,
+    halfW: 3.8,
+    halfH: 3.2,
+    polygon: makeOctagonPolygon(33.0, -0.5, 3.8, 3.2, 1.1),
+    heightUnits: 3.6,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: "Da Brig's Psychonaut Hover-Console",
+    spriteKey: 'sf_psychonaut_console',
+  },
+
+  // Cyber-Forge Tactical Cover: 4 Sparking Neon Server Monoliths framing the Central Broadcast Core
+  {
+    id: 'sf_server_nw',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: -10.8,
+    y: -7.8,
+    halfW: 1.45,
+    halfH: 1.45,
+    radius: 1.4,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Shattered Neon Server Monolith',
+    spriteKey: 'sf_server_monolith',
+  },
+  {
+    id: 'sf_server_ne',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: 10.8,
+    y: -7.8,
+    halfW: 1.45,
+    halfH: 1.45,
+    radius: 1.4,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Shattered Neon Server Monolith',
+    spriteKey: 'sf_server_monolith',
+    flipX: true,
+  },
+  {
+    id: 'sf_server_sw',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: -10.8,
+    y: 9.2,
+    halfW: 1.45,
+    halfH: 1.45,
+    radius: 1.4,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Shattered Neon Server Monolith',
+    spriteKey: 'sf_server_monolith',
+  },
+  {
+    id: 'sf_server_se',
+    kind: 'wall',
+    role: 'ruin_pillar',
+    shape: 'circle',
+    x: 10.8,
+    y: 9.2,
+    halfW: 1.45,
+    halfH: 1.45,
+    radius: 1.4,
+    heightUnits: 3.1,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Shattered Neon Server Monolith',
+    spriteKey: 'sf_server_monolith',
+    flipX: true,
+  },
+
+  // Dragon-Claw Scorched Armor Barricades & Snapped Cybernetic Cable Pylons across the outer lanes
+  {
+    id: 'sf_barricade_sw',
+    kind: 'stretcher',
+    role: 'stretcher',
+    shape: 'obb',
+    x: -24.0,
+    y: 17.5,
+    halfW: 2.6,
+    halfH: 1.25,
+    angleRad: -0.24,
+    heightUnits: 1.8,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Dragon-Claw Armor Barricade',
+    spriteKey: 'sf_armor_barricade',
+  },
+  {
+    id: 'sf_barricade_ne',
+    kind: 'stretcher',
+    role: 'stretcher',
+    shape: 'obb',
+    x: 24.5,
+    y: -15.2,
+    halfW: 2.6,
+    halfH: 1.25,
+    angleRad: 0.24,
+    heightUnits: 1.8,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Dragon-Claw Armor Barricade',
+    spriteKey: 'sf_armor_barricade',
+    flipX: true,
+  },
+  {
+    id: 'sf_cable_pylon_nw',
+    kind: 'well',
+    role: 'well',
+    shape: 'circle',
+    x: -24.5,
+    y: -15.0,
+    halfW: 1.85,
+    halfH: 1.85,
+    radius: 1.8,
+    heightUnits: 2.0,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Snapped Cybernetic Cable Pylon',
+    spriteKey: 'sf_cable_pylon',
+  },
+  {
+    id: 'sf_cable_pylon_se',
+    kind: 'well',
+    role: 'well',
+    shape: 'circle',
+    x: 25.0,
+    y: 17.8,
+    halfW: 1.85,
+    halfH: 1.85,
+    radius: 1.8,
+    heightUnits: 2.0,
+    blocksMovement: true,
+    blocksProjectiles: true,
+    blocksAllProjectiles: false,
+    label: 'Snapped Cybernetic Cable Pylon',
+    spriteKey: 'sf_cable_pylon',
+    flipX: true,
   },
 ];
 
@@ -1135,174 +1970,345 @@ export const HANDCRAFTED_LEVELS: Record<string, HandcraftedLevelLayout> = {
   },
 
   // =========================================================================
-  // ARCHIVE 03: CURSERY RHYMEZ — POSSESSED DOLLHOUSE & NURSERY ATTIC
-  // Organic scalloped Victorian dollhouse floorplan driven directly by lyrics:
-  // Giant Music-Box Crib Island, Humpty's Cracked Wall, Cuckoo Clock Tower,
-  // Scattered Alphabet Blocks, and North Glowing Toybox Extraction Archway.
+  // ARCHIVE 03: CURSERY RHYMEZ — POSSESSED DOLLHOUSE & ATTIC NURSERY
   // =========================================================================
   track_03_cursery_rhymez: {
     trackId: 'track_03_cursery_rhymez',
     arenaName: 'Possessed Dollhouse & Nursery Attic',
-    renderMode: 'painted_clifftop',
-    biomeTheme: 'feed_king',
-    maxRadius: 50,
-    spawnPoint: { x: 0.0, y: 21.0 },
+    renderMode: 'painted_dollhouse',
+    biomeTheme: 'dollhouse',
+    maxRadius: 52,
+    spawnPoint: { x: 0.0, y: 19.5 },
     landscapeWorldW: ARENA_WORLD_W,
     landscapeWorldH: ARENA_WORLD_H,
-    boundaryPolygon: [
-      { x: -16, y: -28 },
-      { x: 16, y: -28 },
-      { x: 34, y: -20 },
-      { x: 43, y: -6 },
-      { x: 41, y: 12 },
-      { x: 30, y: 26 },
-      { x: 12, y: 29 },
-      { x: -12, y: 29 },
-      { x: -30, y: 26 },
-      { x: -41, y: 12 },
-      { x: -43, y: -6 },
-      { x: -34, y: -20 },
-    ],
+    boundaryPolygon: DOLLHOUSE_BOUNDARY,
     rooms: [
-      { id: 'nursery_south', name: 'Toybox Entry Rug', cx: 0, cy: 20, safeRadius: 8.5, neighbors: ['crib_ring_west', 'crib_ring_east'] },
-      { id: 'crib_ring_west', name: "Humpty's Cracked Wall", cx: -24, cy: 2, safeRadius: 8.5, neighbors: ['nursery_south', 'attic_north'] },
-      { id: 'crib_ring_east', name: 'Cuckoo Clock Landing', cx: 24, cy: 2, safeRadius: 8.5, neighbors: ['nursery_south', 'attic_north'] },
-      { id: 'attic_north', name: 'Glowing Toybox Rift', cx: 0, cy: -17, safeRadius: 8.5, neighbors: ['crib_ring_west', 'crib_ring_east'] },
+      {
+        id: 'south_nursery_landing',
+        name: 'South Attic Landing',
+        cx: 0.0,
+        cy: 19.5,
+        safeRadius: 7.5,
+        neighbors: ['crib_south_loop', 'sw_toy_corner', 'se_mist_gallery'],
+      },
+      {
+        id: 'crib_south_loop',
+        name: 'Music-Box South Ring',
+        cx: 0.0,
+        cy: 9.5,
+        safeRadius: 5.5,
+        neighbors: ['south_nursery_landing', 'crib_west_aisle', 'crib_east_aisle'],
+      },
+      {
+        id: 'crib_west_aisle',
+        name: 'Music-Box West Ring',
+        cx: -11.0,
+        cy: 0.5,
+        safeRadius: 5.0,
+        neighbors: ['crib_south_loop', 'crib_north_loop', 'humpty_arch_crossing'],
+      },
+      {
+        id: 'crib_east_aisle',
+        name: 'Music-Box East Ring',
+        cx: 11.0,
+        cy: 0.5,
+        safeRadius: 5.0,
+        neighbors: ['crib_south_loop', 'crib_north_loop', 'clockwork_center_door'],
+      },
+      {
+        id: 'crib_north_loop',
+        name: 'Music-Box North Ring',
+        cx: 0.0,
+        cy: -9.0,
+        safeRadius: 5.5,
+        neighbors: ['crib_west_aisle', 'crib_east_aisle', 'toybox_alcove', 'nw_nursery_passage', 'ne_attic_passage'],
+      },
+      {
+        id: 'toybox_alcove',
+        name: 'Glowing Toybox Rift',
+        cx: 0.0,
+        cy: -17.5,
+        safeRadius: 5.5,
+        neighbors: ['crib_north_loop'],
+      },
+      {
+        id: 'humpty_arch_crossing',
+        name: "Humpty's Brick Archway",
+        cx: -19.5,
+        cy: 0.5,
+        safeRadius: 4.5,
+        neighbors: ['crib_west_aisle', 'west_gear_hall'],
+      },
+      {
+        id: 'nw_nursery_passage',
+        name: 'NW Dollhouse Loft',
+        cx: -29.0,
+        cy: -14.0,
+        safeRadius: 5.5,
+        neighbors: ['crib_north_loop', 'west_gear_hall'],
+      },
+      {
+        id: 'west_gear_hall',
+        name: "Humpty's Nursery Wing",
+        cx: -38.5,
+        cy: 0.5,
+        safeRadius: 4.5,
+        neighbors: ['humpty_arch_crossing', 'nw_nursery_passage', 'sw_toy_corner'],
+      },
+      {
+        id: 'sw_toy_corner',
+        name: 'SW Alphabet Block Fort',
+        cx: -25.5,
+        cy: 17.5,
+        safeRadius: 6.0,
+        neighbors: ['south_nursery_landing', 'west_gear_hall'],
+      },
+      {
+        id: 'clockwork_center_door',
+        name: 'Clockwork Threshold',
+        cx: 18.5,
+        cy: -0.5,
+        safeRadius: 4.5,
+        neighbors: ['crib_east_aisle', 'cuckoo_west_aisle'],
+      },
+      {
+        id: 'ne_attic_passage',
+        name: 'NE Attic Stairwell',
+        cx: 31.5,
+        cy: -14.5,
+        safeRadius: 5.5,
+        neighbors: ['crib_north_loop', 'cuckoo_east_aisle'],
+      },
+      {
+        id: 'cuckoo_west_aisle',
+        name: 'Cuckoo Clock Atrium',
+        cx: 23.0,
+        cy: -3.5,
+        safeRadius: 4.2,
+        neighbors: ['clockwork_center_door', 'ne_attic_passage', 'se_mist_gallery'],
+      },
+      {
+        id: 'cuckoo_east_aisle',
+        name: 'East Attic Promenade',
+        cx: 39.0,
+        cy: -2.0,
+        safeRadius: 4.2,
+        neighbors: ['ne_attic_passage', 'se_mist_gallery'],
+      },
+      {
+        id: 'se_mist_gallery',
+        name: 'SE Nursery Mist Gallery',
+        cx: 28.0,
+        cy: 18.5,
+        safeRadius: 5.8,
+        neighbors: ['south_nursery_landing', 'cuckoo_west_aisle', 'cuckoo_east_aisle'],
+      },
     ],
-    obstacles: [
-      // Central Giant Music-Box Crib Island (circular 360-degree kiting hub)
-      { id: 'dh_crib_island', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 1.0, halfW: 5.2, halfH: 5.2, radius: 5.2, heightUnits: 4.2, blocksProjectiles: true, blocksMovement: true },
-      // West: Humpty's Cracked Brick Nursery Wall segments (with wide navigable breach)
-      { id: 'dh_humpty_wall_n', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: -10.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
-      { id: 'dh_humpty_wall_s', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: 12.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
-      // East: Giant Cuckoo Clock Tower & Scattered Alphabet Blocks
-      { id: 'dh_cuckoo_clock', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'circle', x: 25.5, y: -5.5, halfW: 3.4, halfH: 3.4, radius: 3.4, heightUnits: 6.8, blocksProjectiles: true, blocksMovement: true },
-      { id: 'dh_alpha_block_1', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: 21.5, y: 11.5, halfW: 2.6, halfH: 2.6, heightUnits: 3.2, blocksProjectiles: true, blocksMovement: true },
-      { id: 'dh_alpha_block_2', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: -16.5, y: -17.5, halfW: 2.4, halfH: 2.4, heightUnits: 3.0, blocksProjectiles: true, blocksMovement: true },
-    ],
+    obstacles: DOLLHOUSE_OBSTACLES,
     riverZones: [],
     bridgeSpans: [],
-    chunks: buildArenaChunks(
-      [
-        { id: 'dh_crib_island', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 1.0, halfW: 5.2, halfH: 5.2, radius: 5.2, heightUnits: 4.2, blocksProjectiles: true, blocksMovement: true },
-        { id: 'dh_humpty_wall_n', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: -10.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
-        { id: 'dh_humpty_wall_s', role: 'wall', spriteKey: 'fk_wall_masonry', shape: 'rect', x: -25.0, y: 12.5, halfW: 6.2, halfH: 1.5, heightUnits: 4.4, blocksProjectiles: true, blocksMovement: true },
-        { id: 'dh_cuckoo_clock', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'circle', x: 25.5, y: -5.5, halfW: 3.4, halfH: 3.4, radius: 3.4, heightUnits: 6.8, blocksProjectiles: true, blocksMovement: true },
-        { id: 'dh_alpha_block_1', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: 21.5, y: 11.5, halfW: 2.6, halfH: 2.6, heightUnits: 3.2, blocksProjectiles: true, blocksMovement: true },
-        { id: 'dh_alpha_block_2', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'rect', x: -16.5, y: -17.5, halfW: 2.4, halfH: 2.4, heightUnits: 3.0, blocksProjectiles: true, blocksMovement: true },
-      ],
-      [],
-      [],
-    ),
+    mistVents: DOLLHOUSE_MIST_VENTS,
+    chunks: buildArenaChunks(DOLLHOUSE_OBSTACLES, [], []),
     extractionArch: {
-      kind: 'stone_arch',
+      kind: 'toybox_arch',
       anchorX: 0.0,
-      anchorY: -25.0,
+      anchorY: -22.6,
       apertureW: 11.4,
-      apertureH: 10.2,
+      apertureH: 10.6,
       triggerX: 0.0,
-      triggerY: -20.0,
-      label: 'Glowing Toybox Rift',
+      triggerY: -17.6,
+      label: 'Toybox Rift Arch',
     },
     shrinePads: [
-      { x: -15.0, y: 1.5 },
-      { x: 15.5, y: 1.5 },
-      { x: 0.0, y: 14.5 },
+      { x: -38.5, y: -11.0 },
+      { x: 38.0, y: -12.5 },
+      { x: -24.5, y: 18.5 },
     ],
     chestAlcoves: [
-      { x: 0.0, y: 23.0, isBossChest: true },
-      { x: -33.0, y: 1.0 },
-      { x: 34.0, y: 3.5 },
-      { x: 18.0, y: -17.0 },
+      { x: 0.0, y: 23.2, isBossChest: true },
+      { x: -38.5, y: 14.5 },
+      { x: 38.5, y: 16.5 },
+      { x: -10.5, y: -16.0 },
+      { x: 10.5, y: -16.0 },
     ],
-    abyssInnerColor: '#1B0E2A',
-    abyssOuterColor: '#0A0512',
+    abyssInnerColor: '#1B1028',
+    abyssOuterColor: '#0A0610',
     cliffRimGlow: 'rgba(168, 85, 247, 0.34)',
     runeAccent: '#84CC16',
   },
 
   // =========================================================================
-  // ARCHIVE 04: STEEL AND FLESH — SHATTERED PRIMATE LAB -> BROADCAST SPIRE
-  // Sweeping angular cyber-mythic hex-spire platform driven directly by lyrics:
-  // West Shattered Primate Cages ("No more cages"), Center Molten Dragon-Core
-  // Broadcast Spire, East Da Brig's Hovering Psychonaut Saucer Console.
+  // ARCHIVE 04: STEEL AND FLESH — CYBER-FORGE & COSMIC BROADCAST SPIRE
   // =========================================================================
   track_04_steel_and_flesh: {
     trackId: 'track_04_steel_and_flesh',
-    arenaName: 'Cyber-Forge & Broadcast Voice Spire',
-    renderMode: 'painted_clifftop',
-    biomeTheme: 'feed_king',
-    maxRadius: 51,
-    spawnPoint: { x: 0.0, y: 22.0 },
+    arenaName: 'Cyber-Forge & Cosmic Broadcast Spire',
+    renderMode: 'painted_steel_and_flesh',
+    biomeTheme: 'steel_and_flesh',
+    maxRadius: 52,
+    spawnPoint: { x: 0.0, y: 19.8 },
     landscapeWorldW: ARENA_WORLD_W,
     landscapeWorldH: ARENA_WORLD_H,
-    boundaryPolygon: [
-      { x: -18, y: -28 },
-      { x: 18, y: -28 },
-      { x: 40, y: -14 },
-      { x: 44, y: 0 },
-      { x: 40, y: 16 },
-      { x: 20, y: 29 },
-      { x: -20, y: 29 },
-      { x: -40, y: 16 },
-      { x: -44, y: 0 },
-      { x: -40, y: -14 },
-    ],
+    boundaryPolygon: STEELFLESH_BOUNDARY,
     rooms: [
-      { id: 'steel_south_deck', name: 'Steel Floor Entry', cx: 0, cy: 20, safeRadius: 8.5, neighbors: ['west_cages', 'east_psychonaut'] },
-      { id: 'west_cages', name: 'Shattered Primate Cages', cx: -26, cy: 0, safeRadius: 8.5, neighbors: ['steel_south_deck', 'north_spire_gate'] },
-      { id: 'east_psychonaut', name: "Da Brig's Psychonaut Pad", cx: 26, cy: 0, safeRadius: 8.5, neighbors: ['steel_south_deck', 'north_spire_gate'] },
-      { id: 'north_spire_gate', name: 'Broadcast Voice Gate', cx: 0, cy: -18, safeRadius: 8.5, neighbors: ['west_cages', 'east_psychonaut'] },
+      {
+        id: 'sf_south_drop_deck',
+        name: 'South Steel Drop-Deck',
+        cx: 0.0,
+        cy: 19.8,
+        safeRadius: 7.5,
+        neighbors: ['sf_core_south_ring', 'sf_sw_containment_bay', 'sf_se_broadcast_bay'],
+      },
+      {
+        id: 'sf_core_south_ring',
+        name: 'Dragon-Core South Lane',
+        cx: 0.0,
+        cy: 9.2,
+        safeRadius: 5.4,
+        neighbors: ['sf_south_drop_deck', 'sf_core_west_lane', 'sf_core_east_lane'],
+      },
+      {
+        id: 'sf_core_west_lane',
+        name: 'Dragon-Core West Ring',
+        cx: -10.8,
+        cy: 0.5,
+        safeRadius: 5.0,
+        neighbors: ['sf_core_south_ring', 'sf_core_north_ring', 'sf_west_catwalk_gate'],
+      },
+      {
+        id: 'sf_core_east_lane',
+        name: 'Dragon-Core East Ring',
+        cx: 10.8,
+        cy: 0.5,
+        safeRadius: 5.0,
+        neighbors: ['sf_core_south_ring', 'sf_core_north_ring', 'sf_east_rift_gate'],
+      },
+      {
+        id: 'sf_core_north_ring',
+        name: 'Dragon-Core North Lane',
+        cx: 0.0,
+        cy: -8.2,
+        safeRadius: 5.4,
+        neighbors: [
+          'sf_core_west_lane',
+          'sf_core_east_lane',
+          'sf_spire_extraction_alcove',
+          'sf_nw_lab_catwalk',
+          'sf_ne_rift_catwalk',
+        ],
+      },
+      {
+        id: 'sf_spire_extraction_alcove',
+        name: 'Broadcast Voice Spire Gate',
+        cx: 0.0,
+        cy: -17.8,
+        safeRadius: 5.6,
+        neighbors: ['sf_core_north_ring'],
+      },
+      {
+        id: 'sf_west_catwalk_gate',
+        name: 'West Containment Catwalk',
+        cx: -19.0,
+        cy: 0.2,
+        safeRadius: 4.5,
+        neighbors: ['sf_core_west_lane', 'sf_west_cage_hall'],
+      },
+      {
+        id: 'sf_nw_lab_catwalk',
+        name: 'NW Primate Lab Deck',
+        cx: -29.0,
+        cy: -13.8,
+        safeRadius: 5.2,
+        neighbors: ['sf_core_north_ring', 'sf_west_cage_hall'],
+      },
+      {
+        id: 'sf_west_cage_hall',
+        name: 'Shattered Containment Bay',
+        cx: -39.5,
+        cy: -1.5,
+        safeRadius: 4.4,
+        neighbors: ['sf_west_catwalk_gate', 'sf_nw_lab_catwalk', 'sf_sw_containment_bay'],
+      },
+      {
+        id: 'sf_sw_containment_bay',
+        name: 'SW Steel Grating Yard',
+        cx: -26.5,
+        cy: 17.5,
+        safeRadius: 5.8,
+        neighbors: ['sf_south_drop_deck', 'sf_west_cage_hall'],
+      },
+      {
+        id: 'sf_east_rift_gate',
+        name: 'East Frequency Threshold',
+        cx: 19.0,
+        cy: 0.2,
+        safeRadius: 4.5,
+        neighbors: ['sf_core_east_lane', 'sf_psychonaut_west_aisle'],
+      },
+      {
+        id: 'sf_ne_rift_catwalk',
+        name: 'NE Cosmic Rift Deck',
+        cx: 30.5,
+        cy: -13.5,
+        safeRadius: 5.2,
+        neighbors: ['sf_core_north_ring', 'sf_psychonaut_east_aisle'],
+      },
+      {
+        id: 'sf_psychonaut_west_aisle',
+        name: 'Psychonaut Console West',
+        cx: 24.5,
+        cy: -0.5,
+        safeRadius: 4.2,
+        neighbors: ['sf_east_rift_gate', 'sf_ne_rift_catwalk', 'sf_se_broadcast_bay'],
+      },
+      {
+        id: 'sf_psychonaut_east_aisle',
+        name: 'Psychonaut Rift Promenade',
+        cx: 40.5,
+        cy: -0.5,
+        safeRadius: 4.2,
+        neighbors: ['sf_ne_rift_catwalk', 'sf_se_broadcast_bay'],
+      },
+      {
+        id: 'sf_se_broadcast_bay',
+        name: 'SE Singularity Deck',
+        cx: 29.0,
+        cy: 17.5,
+        safeRadius: 5.8,
+        neighbors: ['sf_south_drop_deck', 'sf_psychonaut_west_aisle', 'sf_psychonaut_east_aisle'],
+      },
     ],
-    obstacles: [
-      // Center: Molten Dragon-Core Broadcast Spire (360-degree kiting centerpiece)
-      { id: 'sf_dragon_spire', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 0.0, halfW: 4.8, halfH: 4.8, radius: 4.8, heightUnits: 7.5, blocksProjectiles: true, blocksMovement: true },
-      // West: Shattered Primate Containment Cages
-      { id: 'sf_cage_nw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: -9.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
-      { id: 'sf_cage_sw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: 10.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
-      // East: Da Brig's Psychonaut Hover-Console & Frequency Pylons
-      { id: 'sf_dabrig_console', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 25.5, y: 0.0, halfW: 4.0, halfH: 4.0, radius: 4.0, heightUnits: 5.2, blocksProjectiles: true, blocksMovement: true },
-      { id: 'sf_conduit_ne', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: -15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
-      { id: 'sf_conduit_se', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: 15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
-    ],
+    obstacles: STEELFLESH_OBSTACLES,
     riverZones: [],
     bridgeSpans: [],
-    chunks: buildArenaChunks(
-      [
-        { id: 'sf_dragon_spire', role: 'well', spriteKey: 'fk_stone_well', shape: 'circle', x: 0, y: 0.0, halfW: 4.8, halfH: 4.8, radius: 4.8, heightUnits: 7.5, blocksProjectiles: true, blocksMovement: true },
-        { id: 'sf_cage_nw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: -9.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
-        { id: 'sf_cage_sw', role: 'ruin_pillar', spriteKey: 'fk_ruin_pillar', shape: 'rect', x: -24.5, y: 10.5, halfW: 3.6, halfH: 2.8, heightUnits: 4.8, blocksProjectiles: true, blocksMovement: true },
-        { id: 'sf_dabrig_console', role: 'desk', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 25.5, y: 0.0, halfW: 4.0, halfH: 4.0, radius: 4.0, heightUnits: 5.2, blocksProjectiles: true, blocksMovement: true },
-        { id: 'sf_conduit_ne', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: -15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
-        { id: 'sf_conduit_se', role: 'ruin_pillar', spriteKey: 'fk_gargoyle_post', shape: 'circle', x: 16.0, y: 15.5, halfW: 2.2, halfH: 2.2, radius: 2.2, heightUnits: 4.5, blocksProjectiles: true, blocksMovement: true },
-      ],
-      [],
-      [],
-    ),
+    circuitConduits: STEELFLESH_CIRCUIT_CONDUITS,
+    gravityWells: STEELFLESH_GRAVITY_WELLS,
+    chunks: buildArenaChunks(STEELFLESH_OBSTACLES, [], []),
     extractionArch: {
-      kind: 'stone_arch',
+      kind: 'broadcast_spire',
       anchorX: 0.0,
-      anchorY: -25.0,
+      anchorY: -22.9,
       apertureW: 11.8,
-      apertureH: 10.5,
+      apertureH: 10.8,
       triggerX: 0.0,
-      triggerY: -20.0,
-      label: 'Broadcast Voice Spire Gate',
+      triggerY: -17.8,
+      label: 'Broadcast Voice Spire',
     },
     shrinePads: [
-      { x: -14.5, y: 0.0 },
-      { x: 14.5, y: 0.0 },
-      { x: 0.0, y: 14.0 },
+      { x: -39.5, y: -11.5 },
+      { x: 39.0, y: -11.5 },
+      { x: -24.0, y: 12.2 },
     ],
     chestAlcoves: [
-      { x: 0.0, y: 23.5, isBossChest: true },
-      { x: -35.5, y: 0.0 },
-      { x: 35.5, y: 0.0 },
-      { x: -16.5, y: -16.0 },
+      { x: 0.0, y: 23.4, isBossChest: true },
+      { x: -39.5, y: 12.5 },
+      { x: 39.5, y: 13.5 },
+      { x: -10.5, y: -16.2 },
+      { x: 10.5, y: -16.2 },
     ],
-    abyssInnerColor: '#0A2214',
-    abyssOuterColor: '#030C07',
-    cliffRimGlow: 'rgba(34, 197, 94, 0.36)',
+    abyssInnerColor: '#08180F',
+    abyssOuterColor: '#030806',
+    cliffRimGlow: 'rgba(34, 197, 94, 0.38)',
     runeAccent: '#22C55E',
   },
 };
@@ -1446,9 +2452,32 @@ export function resolvePolygonBoundaryCollision(
   }
 
   if (!isPointInsidePolygon(cx, cy, poly)) {
-    const pull = 0.06;
-    cx *= 1 - pull;
-    cy *= 1 - pull;
+    let bestDistSq = Infinity;
+    let bestPt = { x: cx, y: cy };
+    let bestInwardNx = 0;
+    let bestInwardNy = 1;
+    for (let i = 0; i < n; i += 1) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      const cp = closestPointOnSegment(cx, cy, a.x, a.y, b.x, b.y);
+      if (cp.distSq < bestDistSq) {
+        bestDistSq = cp.distSq;
+        bestPt = { x: cp.x, y: cp.y };
+        const ex = b.x - a.x;
+        const ey = b.y - a.y;
+        const elen = Math.hypot(ex, ey) || 1;
+        let nx = -ey / elen;
+        let ny = ex / elen;
+        if (!isPointInsidePolygon(cp.x + nx * 0.25, cp.y + ny * 0.25, poly)) {
+          nx = -nx;
+          ny = -ny;
+        }
+        bestInwardNx = nx;
+        bestInwardNy = ny;
+      }
+    }
+    cx = bestPt.x + bestInwardNx * (margin + 0.08);
+    cy = bestPt.y + bestInwardNy * (margin + 0.08);
     collided = true;
   }
 
@@ -1727,7 +2756,13 @@ export function resolveAllLevelGeometry(
   layout: HandcraftedLevelLayout,
   options?: { forProjectile?: boolean; playerProjectile?: boolean },
 ): { x: number; y: number; collided: boolean } {
-  const northExtra = layout.renderMode === 'painted_clifftop' ? 0.0 : 0.2;
+  const northExtra =
+    layout.renderMode === 'painted_clifftop'
+      ? 0.85
+      : layout.renderMode === 'painted_dollhouse' ||
+          layout.renderMode === 'painted_steel_and_flesh'
+        ? 0.65
+        : 0.45;
   let pos = resolvePolygonBoundaryCollision(
     x,
     y,
@@ -1737,13 +2772,8 @@ export function resolveAllLevelGeometry(
   );
   let anyCollided = pos.collided;
 
-  // Gather standalone objects from the overlapping chunk + neighbor chunks (safe for fast dashes)
-  const chunkIdx = getChunkIndexAtWorld(pos.x, pos.y, layout.landscapeWorldW, layout.landscapeWorldH);
-  const chunk = layout.chunks[chunkIdx];
-  const candidateObs =
-    chunk && chunk.obstacleIndices.length < layout.obstacles.length * 0.65
-      ? chunk.obstacleIndices.map((idx) => layout.obstacles[idx])
-      : layout.obstacles;
+  // Test all standalone level obstacles directly so chunk-seam boundaries (e.g. y = -24 north wall) never miss a wall
+  const candidateObs = layout.obstacles;
 
   for (let iter = 0; iter < 3; iter += 1) {
     const obRes = resolveObstacleCollision(pos.x, pos.y, entityRadius, candidateObs, {

@@ -23,7 +23,7 @@ export const HERO_SKINS: CosmeticSkinDef[] = [
     defaultUnlocked: true,
     accentHex: '#C084FC',
     badgeGlyph: '◈',
-    spriteKey: 'hero_default',
+    spriteKey: 'hero_hooded',
   },
   {
     id: 'hero_reaper_shroud',
@@ -34,9 +34,8 @@ export const HERO_SKINS: CosmeticSkinDef[] = [
     unlockHint: 'Dethrone any Main Boss and extract intact.',
     defaultUnlocked: false,
     accentHex: '#F43F5E',
-    tintFilter: 'hue-rotate(-38deg) saturate(1.25) contrast(1.1)',
     badgeGlyph: '☠',
-    spriteKey: 'hero_reaper_shroud',
+    spriteKey: 'skin_reaper_shroud',
   },
   {
     id: 'hero_diaper_menace',
@@ -47,22 +46,20 @@ export const HERO_SKINS: CosmeticSkinDef[] = [
     unlockHint: 'Unlocked for Playtest — toggle anytime in the Sanctuary.',
     defaultUnlocked: true,
     accentHex: '#FBBF24',
-    tintFilter: 'sepia(0.28) saturate(1.45) brightness(1.08)',
     badgeGlyph: '🧷',
-    spriteKey: 'hero_diaper_menace',
+    spriteKey: 'skin_diaper_menace',
   },
   {
     id: 'hero_island_castaway',
     target: 'hero',
     name: 'Tropical Castaway',
-    tagline: 'Hawaiian-print apocalypse shirt & skull lei; pairs with Experiment 626-B.',
+    tagline: 'Hawaiian-print apocalypse shirt & skull lei; pairs with Chaos Experiment.',
     rarity: 'Rare',
     unlockHint: 'Unlocked for Playtest — toggle anytime in the Sanctuary.',
     defaultUnlocked: true,
     accentHex: '#22D3EE',
-    tintFilter: 'hue-rotate(135deg) saturate(1.35) brightness(1.05)',
     badgeGlyph: '🌺',
-    spriteKey: 'hero_island_castaway',
+    spriteKey: 'skin_island_castaway',
   },
 ];
 
@@ -77,7 +74,7 @@ export const BOT_SKINS: CosmeticSkinDef[] = [
     defaultUnlocked: true,
     accentHex: '#38BDF8',
     badgeGlyph: '◉',
-    spriteKey: 'bot_default',
+    spriteKey: 'lilbot',
   },
   {
     id: 'bot_horned_lager',
@@ -88,9 +85,8 @@ export const BOT_SKINS: CosmeticSkinDef[] = [
     unlockHint: 'Extract 3 runs on TAPE 01 // CH-01.',
     defaultUnlocked: false,
     accentHex: '#F59E0B',
-    tintFilter: 'hue-rotate(-145deg) saturate(1.35) brightness(1.04)',
     badgeGlyph: '🍺',
-    spriteKey: 'bot_horned_lager',
+    spriteKey: 'skin_mini_lager_horn',
   },
   {
     id: 'bot_chaos_experiment',
@@ -101,9 +97,8 @@ export const BOT_SKINS: CosmeticSkinDef[] = [
     unlockHint: 'Unlocked for Playtest — pairs with Tropical Castaway.',
     defaultUnlocked: true,
     accentHex: '#60A5FA',
-    tintFilter: 'hue-rotate(24deg) saturate(1.65) contrast(1.08)',
     badgeGlyph: '🐾',
-    spriteKey: 'bot_chaos_experiment',
+    spriteKey: 'skin_chaos_experiment',
   },
   {
     id: 'bot_crt_skull',
@@ -114,9 +109,8 @@ export const BOT_SKINS: CosmeticSkinDef[] = [
     unlockHint: 'Survive TAPE 02 // CH-02 Fateful and extract.',
     defaultUnlocked: false,
     accentHex: '#4ADE80',
-    tintFilter: 'hue-rotate(-70deg) saturate(1.4) contrast(1.12)',
     badgeGlyph: '📺',
-    spriteKey: 'bot_crt_skull',
+    spriteKey: 'skin_crt_skull',
   },
 ];
 
